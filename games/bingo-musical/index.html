@@ -145,25 +145,8 @@
     <footer>
         <p>Obensgames · Prototipo en desarrollo</p>
     </footer>
-
-    <script>
-
-        // Evitar envios hasta integrar la logica.
-
-        document.querySelectorAll('form').forEach(form => {
-
-            form.addEventListener('submit', event => {
-
-                event.preventDefault();
-
-                document.getElementById('status').textContent =
-                    'Funcionalidad pendiente de conectar.';
-
-            });
-
-        });
-
-    </script>
+    
+<script type="module" src="./bingo.js"></script>
 
 </body>
 
