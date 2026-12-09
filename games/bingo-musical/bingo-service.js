@@ -222,3 +222,16 @@ export function markCell(cellId, marked) {
 
     });
 }
+
+// Confirmar una cancion reproducida.
+
+export function confirmSong(roundId, songId) {
+
+    return rpc('bingo_confirm_song', {
+
+        p_round_id: roundId,
+
+        p_song_id: songId
+
+    });
+}
