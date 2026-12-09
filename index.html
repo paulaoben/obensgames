@@ -1,0 +1,139 @@
+
+<!DOCTYPE html>
+<html lang="es">
+
+<!--
+    OBENSGAMES
+    007B.1 - Platform Homepage
+    Fecha: 09/12/2026
+-->
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <meta name="description"
+          content="Plataforma de juegos sociales multijugador.">
+
+    <title>Obensgames</title>
+</head>
+
+<body>
+
+    <header>
+        <h1>Obensgames</h1>
+        <p>Juegos para compartir.</p>
+    </header>
+
+    <main>
+
+        <!-- Catalogo de juegos -->
+
+        <section aria-labelledby="games-title">
+
+            <h2 id="games-title">Juegos disponibles</h2>
+
+            <article>
+
+                <h3>Bingo Musical</h3>
+
+                <p>
+                    Reconocé canciones, completá tu cartón
+                    y jugá con tus amigos o familiares.
+                </p>
+
+                <button type="button" disabled>
+                    Próximamente
+                </button>
+
+            </article>
+
+        </section>
+
+        <!-- Diagnostico temporal del prototipo -->
+
+        <section aria-labelledby="connection-title">
+
+            <h2 id="connection-title">
+                Estado de conexión
+            </h2>
+
+            <p id="connection-status"
+               role="status"
+               aria-live="polite">
+                Conexión pendiente de verificar.
+            </p>
+
+            <button id="test-connection" type="button">
+                Probar conexión
+            </button>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <p>Obensgames · Prototipo en desarrollo</p>
+    </footer>
+
+    <script type="module">
+
+        const status =
+            document.getElementById('connection-status');
+
+        const button =
+            document.getElementById('test-connection');
+
+        button.addEventListener('click', async () => {
+
+            button.disabled = true;
+            status.textContent = 'Conectando...';
+
+            try {
+
+                const { ensureSession } =
+                    await import('./assets/js/auth.js');
+
+                const { supabase } =
+                    await import('./assets/js/supabase.js');
+
+                const session = await ensureSession();
+
+                if (!session?.user) {
+                    throw new Error('Sesión no disponible');
+                }
+
+                const { error } = await supabase
+                    .from('games')
+                    .select('id')
+                    .limit(1);
+
+                if (error) {
+                    throw error;
+                }
+
+                status.textContent =
+                    'Conexión y autenticación correctas.';
+
+            } catch (error) {
+
+                status.textContent =
+                    'Error de conexión: ' + error.message;
+
+                console.error(error);
+
+            } finally {
+
+                button.disabled = false;
+
+            }
+
+        });
+
+    </script>
+
+</body>
+
+</html>
