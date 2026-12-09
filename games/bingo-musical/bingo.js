@@ -14,6 +14,7 @@ import {
     getRoomPlayers
 } from '../../assets/js/rooms.js';
 import { supabase } from '../../assets/js/supabase.js';
+import { initializeHost } from './host.js';
 
 // ========================================
 // 2. ELEMENTOS DE LA INTERFAZ
@@ -186,7 +187,27 @@ async function openRoom(room) {
     showStatus('Ingresaste correctamente a la partida.');
 
     await subscribeToRoom(room.room_id);
+
     await refreshPlayers();
+
+// Mostrar el panel exclusivamente al anfitrion.
+
+if (room.role === 'host') {
+
+    try {
+
+        await initializeHost(room.room_id);
+
+    } catch (error) {
+
+        showStatus(
+            'Sala creada, pero no se pudo cargar el panel: '
+            + error.message
+        );
+
+        console.error(error);
+    }
+}
 }
 
 // ========================================
