@@ -13,6 +13,7 @@ import {
     joinRoom,
     getRoomPlayers
 } from '../../assets/js/rooms.js';
+import { supabase } from '../../assets/js/supabase.js';
 
 // ========================================
 // 2. ELEMENTOS DE LA INTERFAZ
@@ -184,6 +185,7 @@ async function openRoom(room) {
 
     showStatus('Ingresaste correctamente a la partida.');
 
+    await subscribeToRoom(room.room_id);
     await refreshPlayers();
 }
 
@@ -234,3 +236,58 @@ refreshButton.addEventListener(
     'click',
     refreshPlayers
 );
+
+
+// ========================================
+// 9. SINCRONIZACION EN TIEMPO REAL
+// ========================================
+
+// 008E - Realtime Room Synchronization
+// Fecha: 09/12/2026
+
+let roomChannel = null;
+
+async function subscribeToRoom(roomId) {
+
+    if (roomChannel) {
+
+        await supabase.removeChannel(roomChannel);
+
+    }
+
+    roomChannel = supabase
+        .channel(`room-players-${roomId}`)
+        .on(
+            'postgres_changes',
+            {
+                event: 'INSERT',
+                schema: 'public',
+                table: 'room_players',
+                filter: `room_id=eq.${roomId}`
+            },
+            () => {
+                refreshPlayers();
+            }
+        )
+        .subscribe(subscriptionStatus => {
+
+            if (subscriptionStatus === 'SUBSCRIBED') {
+
+                refreshPlayers();
+
+            }
+
+            if (
+                subscriptionStatus === 'CHANNEL_ERROR' ||
+                subscriptionStatus === 'TIMED_OUT'
+            ) {
+
+                showStatus(
+                    'Actualización automática no disponible. ' +
+                    'Podés actualizar manualmente.'
+                );
+
+            }
+
+        });
+}
