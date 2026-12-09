@@ -4,6 +4,7 @@
 // Fecha: 09/12/2026
 
 import * as bingo from './bingo-service.js';
+import { playSong, stopPlayback } from './player.js';
 
 let currentRoomId = null;
 let currentRoundId = null;
@@ -636,11 +637,8 @@ function bindEvents() {
         }
     );
 
-    element('next-song').onclick = () => {
-
-        message('Reproductor pendiente de integración.');
-
-    };
+   element('next-song').onclick =
+    () => execute(playNextSong);
 
     element('finish-round').onclick = () => execute(
         async () => {
@@ -655,17 +653,11 @@ function bindEvents() {
         }
     );
 
-    element('claim-line').onclick = () => {
+   element('claim-line').onclick =
+    () => execute(() => validatePrize('line'));
 
-        message('Validación pendiente de integración.');
-
-    };
-
-    element('claim-bingo').onclick = () => {
-
-        message('Validación pendiente de integración.');
-
-    };
+   element('claim-bingo').onclick =
+    () => execute(() => validatePrize('bingo'));
 
     element('finish-game').onclick = () => execute(
         async () => {
@@ -679,4 +671,112 @@ function bindEvents() {
             message('Partida finalizada.');
         }
     );
+}
+
+
+// ========================================
+// 8. REPRODUCCION MUSICAL
+// ========================================
+
+async function playNextSong() {
+
+    if (!currentRoundId) return;
+
+    const roundId = currentRoundId;
+
+    const song = await bingo.nextSong(roundId);
+
+    if (song.completed) {
+
+        message('Todas las canciones fueron reproducidas.');
+
+        return;
+    }
+
+    const selector = element('round-selector');
+
+    selector.disabled = true;
+
+    try {
+
+        message('Cargando canción...');
+
+        element('current-song').textContent =
+            'Canción ' + song.position;
+
+        await playSong(song, remaining => {
+
+            element('current-song').textContent =
+                'Canción ' + song.position +
+                ' | ' + remaining + ' segundos';
+
+        });
+
+        await bingo.confirmSong(
+            roundId,
+            song.song_id
+        );
+
+        element('current-song').textContent =
+            song.title + ' - ' + song.artist;
+
+        await refreshPlayedSongs();
+
+        message('Canción reproducida correctamente.');
+
+    } catch (error) {
+
+        stopPlayback();
+
+        message(
+            'No se confirmó la canción. ' +
+            'Podés volver a intentarlo. ' +
+            error.message
+        );
+
+    } finally {
+
+        selector.disabled = false;
+    }
+}
+
+// ========================================
+// 9. VALIDACION DE PREMIOS
+// ========================================
+
+async function validatePrize(claimType) {
+
+    const cardId = element('prize-card').value;
+
+    if (!cardId) {
+
+        message('Seleccioná un cartón.');
+
+        return;
+    }
+
+    const result = await bingo.claimPrize(
+        cardId,
+        claimType
+    );
+
+    const prize = claimType === 'line'
+        ? 'Línea'
+        : 'Bingo';
+
+    if (result.approved) {
+
+        message(prize + ' válido. ¡Felicitaciones!');
+
+        alert('¡' + prize.toUpperCase() + ' VÁLIDO!');
+
+    } else {
+
+        message(
+            prize + ' no válido. ' +
+            'El cartón todavía no cumple las condiciones.'
+        );
+
+        alert(prize + ' no válido.');
+    }
 }
