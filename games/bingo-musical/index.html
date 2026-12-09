@@ -1,0 +1,170 @@
+
+<!DOCTYPE html>
+<html lang="es">
+
+<!--
+    OBENSGAMES
+    008C.1 - Bingo Musical Room Interface
+    Fecha: 09/12/2026
+-->
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Bingo Musical | Obensgames</title>
+
+</head>
+
+<body>
+
+    <header>
+
+        <a href="../../index.html">
+            Volver a Obensgames
+        </a>
+
+        <h1>Bingo Musical</h1>
+
+        <p>Creá una partida o unite a tus amigos.</p>
+
+    </header>
+
+    <main>
+
+        <!-- 1. CREAR PARTIDA -->
+
+        <section aria-labelledby="create-title">
+
+            <h2 id="create-title">Crear partida</h2>
+
+            <p>Organizá una partida como anfitrión.</p>
+
+            <form id="create-room-form">
+
+                <label for="host-name">Tu nombre</label>
+
+                <input
+                    id="host-name"
+                    name="displayName"
+                    type="text"
+                    maxlength="40"
+                    required
+                >
+
+                <button type="submit">
+                    Crear partida
+                </button>
+
+            </form>
+
+        </section>
+
+        <!-- 2. UNIRSE A UNA PARTIDA -->
+
+        <section aria-labelledby="join-title">
+
+            <h2 id="join-title">Unirse a una partida</h2>
+
+            <p>Ingresá el código compartido por el anfitrión.</p>
+
+            <form id="join-room-form">
+
+                <label for="player-name">Tu nombre</label>
+
+                <input
+                    id="player-name"
+                    name="displayName"
+                    type="text"
+                    maxlength="40"
+                    required
+                >
+
+                <label for="room-code">
+                    Código de la partida
+                </label>
+
+                <input
+                    id="room-code"
+                    name="roomCode"
+                    type="text"
+                    minlength="6"
+                    maxlength="6"
+                    pattern="[A-Fa-f0-9]{6}"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    required
+                >
+
+                <button type="submit">
+                    Unirme a la partida
+                </button>
+
+            </form>
+
+        </section>
+
+        <!-- 3. MENSAJES DEL SISTEMA -->
+
+        <p id="status"
+           role="status"
+           aria-live="polite"></p>
+
+        <!-- 4. SALA DE ESPERA -->
+
+        <section id="room-view" hidden>
+
+            <h2>Sala de espera</h2>
+
+            <p>
+                Código de la partida:
+                <strong id="current-room-code"></strong>
+            </p>
+
+            <p>
+                Tu rol:
+                <span id="current-role"></span>
+            </p>
+
+            <h3>Participantes</h3>
+
+            <ul id="players-list"></ul>
+
+            <button id="refresh-players" type="button">
+                Actualizar participantes
+            </button>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <p>Obensgames · Prototipo en desarrollo</p>
+    </footer>
+
+    <script>
+
+        // Evitar envios hasta integrar la logica.
+
+        document.querySelectorAll('form').forEach(form => {
+
+            form.addEventListener('submit', event => {
+
+                event.preventDefault();
+
+                document.getElementById('status').textContent =
+                    'Funcionalidad pendiente de conectar.';
+
+            });
+
+        });
+
+    </script>
+
+</body>
+
+</html>
