@@ -1,10 +1,18 @@
 
 // OBENSGAMES
-// 011C.4 - Host Workflow Integration
+// 011E.3 - Playback Controls Integration
 // Fecha: 09/12/2026
 
 import * as bingo from './bingo-service.js';
-import { playSong, stopPlayback } from './player.js';
+
+import {
+    playSong,
+    stopPlayback,
+    pausePlayback,
+    resumePlayback,
+    repeatPlayback
+} from './player.js';
+
 import { updateHostState } from './host-state.js';
 import { getRoom } from '../../assets/js/rooms.js';
 
@@ -16,6 +24,8 @@ let cards = [];
 let playedSongs = [];
 let processing = false;
 let lastSong = null;
+let playbackState = 'idle';
+let playbackVersion = 0;
 
 // ========================================
 // 1. PANEL DEL ANFITRION
@@ -26,6 +36,7 @@ export async function initializeHost(roomId) {
     currentRoomId = roomId;
     currentRoundId = null;
     lastSong = null;
+    playbackState = 'idle';
 
     document.getElementById('host-panel')?.remove();
 
@@ -116,6 +127,22 @@ export async function initializeHost(roomId) {
             #youtube-player iframe {
                 max-width: 100%;
             }
+
+            #current-song {
+                font-size: 22px;
+                font-weight: bold;
+            }
+
+            #playback-status {
+                color: #555;
+            }
+
+            .playback-controls {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin: 16px 0;
+            }
         </style>
 
         <h2>Panel del anfitrión</h2>
@@ -161,25 +188,33 @@ export async function initializeHost(roomId) {
                 </label>
 
                 <select id="selection-mode">
+
                     <option value="random">
                         Todas las canciones
                     </option>
+
                     <option value="genres">
                         Por género
                     </option>
+
                 </select>
 
                 <fieldset id="genres-fieldset" hidden>
+
                     <legend>Géneros musicales</legend>
+
                     <div id="genres-list"></div>
+
                 </fieldset>
 
                 <p>
+
                     <button id="create-round"
                             class="primary-action"
                             type="submit">
                         Crear ronda
                     </button>
+
                 </p>
 
             </form>
@@ -227,8 +262,11 @@ export async function initializeHost(roomId) {
             </button>
 
             <details>
+
                 <summary>Visualizar cartones</summary>
+
                 <div id="cards-preview"></div>
+
             </details>
 
         </section>
@@ -249,27 +287,51 @@ export async function initializeHost(roomId) {
 
             <div id="player-area" hidden>
 
-                <p id="current-song"
-                   aria-live="polite">
+                <p id="current-song"></p>
+
+                <p id="playback-status"
+                   role="status">
                 </p>
 
                 <div id="youtube-player"></div>
 
-                <button id="next-song"
-                        class="primary-action"
-                        type="button">
-                    Reproducir primera canción
-                </button>
+                <div class="playback-controls">
 
-                <button id="repeat-song" type="button">
-                    Repetir canción
-                </button>
+                    <button id="repeat-song"
+                            type="button"
+                            hidden>
+                        Repetir canción
+                    </button>
+
+                    <button id="pause-song"
+                            type="button"
+                            hidden>
+                        Pausar canción
+                    </button>
+
+                    <button id="resume-song"
+                            class="primary-action"
+                            type="button"
+                            hidden>
+                        Continuar canción
+                    </button>
+
+                    <button id="next-song"
+                            class="primary-action"
+                            type="button">
+                        Reproducir primera canción
+                    </button>
+
+                </div>
 
                 <details>
+
                     <summary>
                         Historial de canciones
                     </summary>
+
                     <ol id="played-songs"></ol>
+
                 </details>
 
             </div>
@@ -329,10 +391,10 @@ export async function initializeHost(roomId) {
     await execute(async () => {
 
         await loadGenres();
+
         await refreshGame();
 
         message('Partida preparada.');
-
     });
 }
 
@@ -369,7 +431,8 @@ function applyState() {
         card => card.format === 'printed'
     );
 
-    const finished = roomStatus === 'finished';
+    const finished =
+        roomStatus === 'finished';
 
     const playing =
         round?.status === 'playing' && !finished;
@@ -396,60 +459,33 @@ function applyState() {
 
         hasActiveRound: Boolean(activeRound),
 
-        isPlaying: processing
+        hasLastSong: Boolean(lastSong),
 
+        allSongsPlayed: completed,
+
+        isProcessing: processing,
+
+        playbackState
     });
-
-    // Evitar cambiar de ronda durante el juego.
-
-    element('round-selector').disabled =
-        processing || Boolean(activeRound) || finished;
-
-    // Mantener visibles las secciones durante la carga.
-
-    element('configuration-section').hidden =
-        roomStatus !== 'waiting';
 
     element('rounds-section').hidden =
         rounds.length === 0;
 
-    element('delete-round').hidden =
-        !waiting || roomStatus !== 'waiting';
-
-    element('cards-section').hidden =
-        !waiting;
-
-    element('playback-section').hidden =
-        !round || finished;
-
-    element('player-area').hidden =
-        !playing;
-
-    element('finish-game').hidden =
-        finished;
-
-    element('next-song').disabled =
-        processing || !playing || completed;
-
-    element('repeat-song').disabled =
-        processing || !playing || !lastSong;
-
-    element('repeat-song').hidden =
-        !playing || !lastSong;
-
     element('next-song').textContent =
         completed
             ? 'Todas las canciones reproducidas'
-            : playedSongs.length === 0
-                ? 'Reproducir primera canción'
-                : 'Siguiente canción';
+            : playbackState === 'error'
+                ? 'Reintentar canción'
+                : playedSongs.length === 0
+                    ? 'Reproducir primera canción'
+                    : 'Siguiente canción';
 
     element('playback-heading').textContent =
         playing
             ? 'Reproducción musical'
             : round?.status === 'finished'
                 ? 'Ronda finalizada'
-                : 'Todo listo para jugar';
+                : 'Preparar ronda';
 
     element('round-progress').textContent =
         round
@@ -459,24 +495,16 @@ function applyState() {
     element('cards-count').textContent =
         `${printedCards.length} cartones impresos preparados.`;
 
-    // Bloquear formularios durante operaciones.
-
     document.querySelectorAll(
         '#round-form input, #round-form select, #round-form button'
     ).forEach(control => {
 
         control.disabled =
             processing || roomStatus !== 'waiting';
-
     });
 
     element('card-quantity').disabled =
         processing || !waiting;
-
-    element('prize-card').disabled =
-        processing || !playing;
-
-    element('new-game').disabled = processing;
 
     if (processing) {
 
@@ -485,7 +513,6 @@ function applyState() {
         ).forEach(button => {
 
             button.disabled = true;
-
         });
     }
 }
@@ -521,8 +548,6 @@ async function execute(action) {
 
         processing = false;
 
-        // No habilitar indiscriminadamente los botones.
-
         applyState();
     }
 }
@@ -556,7 +581,7 @@ async function loadGenres() {
 }
 
 // ========================================
-// 4. CONFIGURACION Y SINCRONIZACION
+// 4. CONFIGURACION DE RONDAS
 // ========================================
 
 async function createRound() {
@@ -616,7 +641,6 @@ async function refreshGame() {
         getRoom(currentRoomId),
 
         bingo.getRounds(currentRoomId)
-
     ]);
 
     roomStatus = room.status;
@@ -643,9 +667,12 @@ async function refreshGame() {
             null;
     }
 
-    if (previousRoundId !== currentRoundId) {
+    if (
+        previousRoundId !== currentRoundId ||
+        selectedRound()?.status !== 'playing'
+    ) {
 
-        stopPlayback();
+        cancelCurrentPlayback();
 
         lastSong = null;
 
@@ -661,7 +688,6 @@ async function refreshGame() {
         playing: 'En juego',
 
         finished: 'Finalizada'
-
     };
 
     selector.replaceChildren();
@@ -673,7 +699,6 @@ async function refreshGame() {
             `Ronda ${round.round_number} — ${labels[round.status]}`,
 
             round.id
-
         ));
     });
 
@@ -688,6 +713,7 @@ async function refreshGame() {
     } else {
 
         cards = [];
+
         playedSongs = [];
 
         element('cards-preview').replaceChildren();
@@ -710,9 +736,11 @@ async function generateCards() {
         element('card-quantity').value
     );
 
-    if (!Number.isInteger(quantity) ||
+    if (
+        !Number.isInteger(quantity) ||
         quantity < 1 ||
-        quantity > 50) {
+        quantity > 50
+    ) {
 
         throw new Error(
             'Ingresá entre 1 y 50 cartones.'
@@ -758,7 +786,6 @@ async function refreshCards() {
             `Cartón ${card.card_number}`,
 
             card.id
-
         ));
 
         const article =
@@ -807,7 +834,6 @@ async function refreshCards() {
                     document.createElement('br'),
 
                     artist
-
                 );
             }
         }
@@ -911,14 +937,18 @@ function printCards() {
 }
 
 // ========================================
-// 6. REPRODUCCION MUSICAL
+// 6. HISTORIAL MUSICAL
 // ========================================
 
 async function refreshPlayedSongs() {
 
-    playedSongs = await bingo.getPlayedSongs(
-        currentRoundId
-    );
+    const roundId = currentRoundId;
+
+    const songs = await bingo.getPlayedSongs(roundId);
+
+    if (roundId !== currentRoundId) return;
+
+    playedSongs = songs;
 
     const list = element('played-songs');
 
@@ -936,100 +966,283 @@ async function refreshPlayedSongs() {
         list.appendChild(li);
     });
 
+    // Recuperar la ultima cancion confirmada.
+
+    const last = playedSongs.at(-1);
+
+    if (last?.bingo_songs) {
+
+        lastSong = {
+
+            ...last.bingo_songs,
+
+            song_id: last.bingo_songs.id,
+
+            position: last.position,
+
+            clip_seconds: selectedRound()?.clip_seconds
+        };
+
+    } else {
+
+        lastSong = null;
+    }
+
+    applyState();
+}
+
+// ========================================
+// 7. CONTROL DE REPRODUCCION
+// ========================================
+
+function playbackIsActive() {
+
+    return [
+
+        'loading',
+
+        'playing',
+
+        'paused'
+
+    ].includes(playbackState);
+}
+
+function cancelCurrentPlayback() {
+
+    playbackVersion++;
+
+    stopPlayback();
+
+    playbackState = 'idle';
+
     applyState();
 }
 
 async function playNextSong() {
 
+    if (
+
+        processing ||
+
+        playbackIsActive() ||
+
+        selectedRound()?.status !== 'playing'
+
+    ) return;
+
     const roundId = currentRoundId;
 
-    const song = await bingo.nextSong(roundId);
+    const version = ++playbackVersion;
 
-    if (song.completed) {
+    let song;
 
-        message(
-            'Todas las canciones fueron reproducidas.'
-        );
+    playbackState = 'loading';
 
-        await refreshPlayedSongs();
+    processing = true;
 
-        return;
-    }
+    applyState();
 
     try {
 
-        message('Cargando canción...');
+        song = await bingo.nextSong(roundId);
 
-        element('current-song').textContent =
-            `Canción ${song.position}`;
+        if (song.completed) {
 
-        await playSong(song, remaining => {
+            playbackState = 'completed';
 
-            element('current-song').textContent =
-                `Canción ${song.position} | ${remaining} segundos`;
+            await refreshPlayedSongs();
 
-        });
+            message(
+                'Todas las canciones fueron reproducidas.'
+            );
 
-        await bingo.confirmSong(
+            return;
+        }
 
-            roundId,
+    } catch (error) {
 
-            song.song_id
+        playbackState = 'error';
+
+        message(error.message);
+
+        return;
+
+    } finally {
+
+        processing = false;
+
+        applyState();
+    }
+
+    if (version !== playbackVersion) return;
+
+    await reproduceSong(
+
+        song,
+
+        roundId,
+
+        version,
+
+        true
+    );
+}
+
+async function reproduceSong(
+    song,
+    roundId,
+    version,
+    registerSong
+) {
+
+    try {
+
+        message('Cargando fragmento musical...');
+
+        await playSong(
+
+            song,
+
+            remaining => {
+
+                if (version !== playbackVersion) return;
+
+                element('current-song').textContent =
+                    `Canción ${song.position} | ${remaining} segundos`;
+            },
+
+            state => {
+
+                if (version !== playbackVersion) return;
+
+                playbackState =
+                    state === 'completed'
+                        ? 'loading'
+                        : state;
+
+                applyState();
+            }
         );
 
-        lastSong = song;
+        if (version !== playbackVersion) return;
+
+        if (registerSong) {
+
+            // Esperar si se esta verificando un premio
+            // u otra operacion de datos.
+
+            while (processing) {
+
+                await new Promise(
+                    resolve => setTimeout(resolve, 100)
+                );
+
+                if (version !== playbackVersion) return;
+            }
+
+            processing = true;
+
+            applyState();
+
+            try {
+
+                await bingo.confirmSong(
+
+                    roundId,
+
+                    song.song_id
+                );
+
+                if (version !== playbackVersion) return;
+
+                lastSong = song;
+
+                await refreshPlayedSongs();
+
+            } finally {
+
+                processing = false;
+            }
+        }
+
+        if (version !== playbackVersion) return;
+
+        playbackState = 'completed';
 
         element('current-song').textContent =
             `${song.title} — ${song.artist}`;
 
-        await refreshPlayedSongs();
-
         message(
-            'Fragmento completado. Podés continuar o verificar un premio.'
+
+            registerSong
+                ? 'Fragmento completado.'
+                : 'Repetición finalizada. Historial sin cambios.'
         );
 
     } catch (error) {
 
-        stopPlayback();
+        if (version !== playbackVersion) return;
+
+        playbackState = 'error';
 
         message(
 
-            'La canción no fue confirmada. ' +
-
-            'Presioná Siguiente canción para reintentar. ' +
+            'No se pudo completar el fragmento. ' +
 
             error.message
         );
 
-        await refreshPlayedSongs();
+        console.error(error);
+
+    } finally {
+
+        if (version === playbackVersion) {
+
+            applyState();
+        }
     }
 }
 
 async function repeatSong() {
 
-    if (!lastSong) return;
+    if (processing) return;
 
-    const song = lastSong;
+    if (
 
-    message('Repitiendo el último fragmento.');
+        playbackState === 'playing' ||
 
-    await playSong(song, remaining => {
+        playbackState === 'paused'
 
-        element('current-song').textContent =
-            `Repetición | ${remaining} segundos`;
+    ) {
 
-    });
+        repeatPlayback();
 
-    element('current-song').textContent =
-        `${song.title} — ${song.artist}`;
+        return;
+    }
 
-    message(
-        'Repetición finalizada. El historial no fue modificado.'
+    if (!lastSong || playbackIsActive()) return;
+
+    const version = ++playbackVersion;
+
+    playbackState = 'loading';
+
+    applyState();
+
+    await reproduceSong(
+
+        lastSong,
+
+        currentRoundId,
+
+        version,
+
+        false
     );
 }
 
 // ========================================
-// 7. VALIDACION DE PREMIOS
+// 8. VALIDACION DE PREMIOS
 // ========================================
 
 async function validatePrize(claimType) {
@@ -1057,20 +1270,16 @@ async function validatePrize(claimType) {
 
         message(`${prize} válido. ¡Felicitaciones!`);
 
-        alert(`¡${prize.toUpperCase()} VÁLIDO!`);
-
     } else {
 
         message(
             `${prize} no válido. El cartón todavía no cumple las condiciones.`
         );
-
-        alert(`${prize} no válido.`);
     }
 }
 
 // ========================================
-// 8. REINICIO DE PARTIDA
+// 9. REINICIO DE PARTIDA
 // ========================================
 
 async function resetGame() {
@@ -1090,7 +1299,7 @@ async function resetGame() {
 
     if (!confirmed) return;
 
-    stopPlayback();
+    cancelCurrentPlayback();
 
     await bingo.resetGame(currentRoomId);
 
@@ -1108,7 +1317,7 @@ async function resetGame() {
 }
 
 // ========================================
-// 9. EVENTOS
+// 10. EVENTOS
 // ========================================
 
 function bindEvents() {
@@ -1132,7 +1341,7 @@ function bindEvents() {
 
         execute(async () => {
 
-            stopPlayback();
+            cancelCurrentPlayback();
 
             currentRoundId = nextRoundId;
 
@@ -1187,11 +1396,19 @@ function bindEvents() {
         }
     );
 
-    element('next-song').onclick =
-        () => execute(playNextSong);
+    element('next-song').onclick = playNextSong;
 
-    element('repeat-song').onclick =
-        () => execute(repeatSong);
+    element('repeat-song').onclick = repeatSong;
+
+    element('pause-song').onclick = () => {
+
+        pausePlayback();
+    };
+
+    element('resume-song').onclick = () => {
+
+        resumePlayback();
+    };
 
     element('claim-line').onclick =
         () => execute(() => validatePrize('line'));
@@ -1207,7 +1424,7 @@ function bindEvents() {
                 '¿Finalizar esta ronda?'
             )) return;
 
-            stopPlayback();
+            cancelCurrentPlayback();
 
             await bingo.finishRound(currentRoundId);
 
@@ -1236,7 +1453,7 @@ function bindEvents() {
 
             )) return;
 
-            stopPlayback();
+            cancelCurrentPlayback();
 
             await bingo.finishGame(currentRoomId);
 
@@ -1249,6 +1466,10 @@ function bindEvents() {
     );
 
     element('new-game').onclick = () => {
+
+        sessionStorage.removeItem(
+            'obensgames-bingo-room'
+        );
 
         window.location.reload();
     };
