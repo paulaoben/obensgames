@@ -1,13 +1,21 @@
 
 // OBENSGAMES
-// 009B - Host Dashboard
+// 011C.4 - Host Workflow Integration
 // Fecha: 09/12/2026
 
 import * as bingo from './bingo-service.js';
 import { playSong, stopPlayback } from './player.js';
+import { updateHostState } from './host-state.js';
+import { getRoom } from '../../assets/js/rooms.js';
 
 let currentRoomId = null;
 let currentRoundId = null;
+let roomStatus = 'waiting';
+let rounds = [];
+let cards = [];
+let playedSongs = [];
+let processing = false;
+let lastSong = null;
 
 // ========================================
 // 1. PANEL DEL ANFITRION
@@ -16,11 +24,10 @@ let currentRoundId = null;
 export async function initializeHost(roomId) {
 
     currentRoomId = roomId;
+    currentRoundId = null;
+    lastSong = null;
 
-    const existingPanel =
-        document.getElementById('host-panel');
-
-    if (existingPanel) existingPanel.remove();
+    document.getElementById('host-panel')?.remove();
 
     const panel = document.createElement('section');
 
@@ -28,13 +35,102 @@ export async function initializeHost(roomId) {
 
     panel.innerHTML = `
 
-        <hr>
+        <style>
+            #host-panel {
+                max-width: 900px;
+                margin: 24px auto;
+                padding: 16px;
+                font-family: Arial, sans-serif;
+            }
+
+            #host-panel [hidden] {
+                display: none !important;
+            }
+
+            #host-panel section {
+                border: 1px solid #ccc;
+                padding: 20px;
+                margin-bottom: 16px;
+                border-radius: 8px;
+            }
+
+            #host-panel button {
+                padding: 10px 16px;
+                margin: 4px;
+                cursor: pointer;
+            }
+
+            #host-panel button:disabled {
+                opacity: .45;
+                cursor: not-allowed;
+            }
+
+            #host-panel .primary-action {
+                background: #222;
+                color: white;
+                border: 1px solid #222;
+                border-radius: 4px;
+                font-weight: bold;
+            }
+
+            #host-panel input,
+            #host-panel select {
+                padding: 8px;
+                margin: 6px;
+            }
+
+            #round-form label {
+                display: block;
+                margin-top: 12px;
+            }
+
+            #host-panel table {
+                border-collapse: collapse;
+                width: 100%;
+                table-layout: fixed;
+            }
+
+            #host-panel td {
+                border: 1px solid #777;
+                padding: 10px;
+                height: 65px;
+                text-align: center;
+                overflow-wrap: anywhere;
+            }
+
+            #host-panel .bingo-card {
+                margin-bottom: 24px;
+            }
+
+            #host-status {
+                padding: 12px;
+                border: 1px solid #ccc;
+                border-radius: 4px;
+            }
+
+            #host-stage {
+                font-size: 22px;
+                font-weight: bold;
+            }
+
+            #youtube-player iframe {
+                max-width: 100%;
+            }
+        </style>
 
         <h2>Panel del anfitrión</h2>
 
-        <section>
+        <p id="host-stage"></p>
 
-            <h3>Configurar ronda</h3>
+        <p id="host-status"
+           role="status"
+           aria-live="polite">
+            Cargando partida...
+        </p>
+
+        <section id="configuration-section">
+
+            <h3>Configurar una ronda</h3>
 
             <form id="round-form">
 
@@ -50,7 +146,7 @@ export async function initializeHost(roomId) {
                        required>
 
                 <label for="clip-seconds">
-                    Segundos por canción
+                    Duración del fragmento (segundos)
                 </label>
 
                 <input id="clip-seconds"
@@ -65,42 +161,40 @@ export async function initializeHost(roomId) {
                 </label>
 
                 <select id="selection-mode">
-
                     <option value="random">
                         Todas las canciones
                     </option>
-
                     <option value="genres">
                         Por género
                     </option>
-
                 </select>
 
                 <fieldset id="genres-fieldset" hidden>
-
                     <legend>Géneros musicales</legend>
-
                     <div id="genres-list"></div>
-
                 </fieldset>
 
-                <button type="submit">
-                    Crear ronda
-                </button>
+                <p>
+                    <button id="create-round"
+                            class="primary-action"
+                            type="submit">
+                        Crear ronda
+                    </button>
+                </p>
 
             </form>
 
         </section>
 
-        <section>
+        <section id="rounds-section">
 
             <h3>Rondas de la partida</h3>
 
-            <select id="round-selector">
-                <option value="">
-                    Seleccionar ronda
-                </option>
-            </select>
+            <label for="round-selector">
+                Ronda seleccionada
+            </label>
+
+            <select id="round-selector"></select>
 
             <button id="delete-round" type="button">
                 Eliminar ronda
@@ -110,10 +204,12 @@ export async function initializeHost(roomId) {
 
         <section id="cards-section" hidden>
 
-            <h3>Cartones imprimibles</h3>
+            <h3>Preparar cartones</h3>
+
+            <p id="cards-count"></p>
 
             <label for="card-quantity">
-                Cantidad de cartones
+                Cantidad de cartones adicionales
             </label>
 
             <input id="card-quantity"
@@ -130,33 +226,57 @@ export async function initializeHost(roomId) {
                 Imprimir cartones
             </button>
 
-            <div id="cards-preview"></div>
+            <details>
+                <summary>Visualizar cartones</summary>
+                <div id="cards-preview"></div>
+            </details>
 
         </section>
 
         <section id="playback-section" hidden>
 
-            <h3>Control de reproducción</h3>
+            <h3 id="playback-heading">
+                Preparar ronda
+            </h3>
 
-            <button id="start-round" type="button">
+            <p id="round-progress"></p>
+
+            <button id="start-round"
+                    class="primary-action"
+                    type="button">
                 Iniciar ronda
             </button>
 
-            <button id="next-song" type="button">
-                Siguiente canción
-            </button>
+            <div id="player-area" hidden>
+
+                <p id="current-song"
+                   aria-live="polite">
+                </p>
+
+                <div id="youtube-player"></div>
+
+                <button id="next-song"
+                        class="primary-action"
+                        type="button">
+                    Reproducir primera canción
+                </button>
+
+                <button id="repeat-song" type="button">
+                    Repetir canción
+                </button>
+
+                <details>
+                    <summary>
+                        Historial de canciones
+                    </summary>
+                    <ol id="played-songs"></ol>
+                </details>
+
+            </div>
 
             <button id="finish-round" type="button">
                 Finalizar ronda
             </button>
-
-            <p id="current-song"></p>
-
-            <div id="youtube-player"></div>
-
-            <h4>Canciones registradas</h4>
-
-            <ol id="played-songs"></ol>
 
         </section>
 
@@ -180,28 +300,44 @@ export async function initializeHost(roomId) {
 
         </section>
 
-        <hr>
+        <section id="game-actions">
 
-        <button id="finish-game" type="button">
-            Finalizar partida
-        </button>
+            <h3>Administrar partida</h3>
 
-        <p id="host-status"
-           role="status"
-           aria-live="polite"></p>
+            <button id="reset-game" type="button">
+                Reiniciar partida
+            </button>
 
+            <button id="finish-game" type="button">
+                Finalizar partida
+            </button>
+
+            <button id="new-game"
+                    class="primary-action"
+                    type="button"
+                    hidden>
+                Nueva partida
+            </button>
+
+        </section>
     `;
 
     document.querySelector('main').appendChild(panel);
 
     bindEvents();
 
-    await loadGenres();
-    await refreshRounds();
+    await execute(async () => {
+
+        await loadGenres();
+        await refreshGame();
+
+        message('Partida preparada.');
+
+    });
 }
 
 // ========================================
-// 2. UTILIDADES
+// 2. UTILIDADES Y ESTADOS
 // ========================================
 
 function element(id) {
@@ -214,7 +350,145 @@ function message(text) {
     element('host-status').textContent = text;
 }
 
-let processing = false;
+function selectedRound() {
+
+    return rounds.find(
+        round => round.id === currentRoundId
+    ) || null;
+}
+
+function applyState() {
+
+    const round = selectedRound();
+
+    const activeRound = rounds.find(
+        item => item.status === 'playing'
+    );
+
+    const printedCards = cards.filter(
+        card => card.format === 'printed'
+    );
+
+    const finished = roomStatus === 'finished';
+
+    const playing =
+        round?.status === 'playing' && !finished;
+
+    const waiting =
+        round?.status === 'waiting' && !finished;
+
+    const songCount =
+        Number(round?.filters?.song_count) || 0;
+
+    const completed =
+        songCount > 0 &&
+        playedSongs.length >= songCount;
+
+    updateHostState({
+
+        roomStatus,
+
+        roundStatus: round?.status || null,
+
+        hasCards: cards.length > 0,
+
+        hasPrintedCards: printedCards.length > 0,
+
+        hasActiveRound: Boolean(activeRound),
+
+        isPlaying: processing
+
+    });
+
+    // Evitar cambiar de ronda durante el juego.
+
+    element('round-selector').disabled =
+        processing || Boolean(activeRound) || finished;
+
+    // Mantener visibles las secciones durante la carga.
+
+    element('configuration-section').hidden =
+        roomStatus !== 'waiting';
+
+    element('rounds-section').hidden =
+        rounds.length === 0;
+
+    element('delete-round').hidden =
+        !waiting || roomStatus !== 'waiting';
+
+    element('cards-section').hidden =
+        !waiting;
+
+    element('playback-section').hidden =
+        !round || finished;
+
+    element('player-area').hidden =
+        !playing;
+
+    element('finish-game').hidden =
+        finished;
+
+    element('next-song').disabled =
+        processing || !playing || completed;
+
+    element('repeat-song').disabled =
+        processing || !playing || !lastSong;
+
+    element('repeat-song').hidden =
+        !playing || !lastSong;
+
+    element('next-song').textContent =
+        completed
+            ? 'Todas las canciones reproducidas'
+            : playedSongs.length === 0
+                ? 'Reproducir primera canción'
+                : 'Siguiente canción';
+
+    element('playback-heading').textContent =
+        playing
+            ? 'Reproducción musical'
+            : round?.status === 'finished'
+                ? 'Ronda finalizada'
+                : 'Todo listo para jugar';
+
+    element('round-progress').textContent =
+        round
+            ? `${playedSongs.length} de ${songCount || '?'} canciones reproducidas`
+            : '';
+
+    element('cards-count').textContent =
+        `${printedCards.length} cartones impresos preparados.`;
+
+    // Bloquear formularios durante operaciones.
+
+    document.querySelectorAll(
+        '#round-form input, #round-form select, #round-form button'
+    ).forEach(control => {
+
+        control.disabled =
+            processing || roomStatus !== 'waiting';
+
+    });
+
+    element('card-quantity').disabled =
+        processing || !waiting;
+
+    element('prize-card').disabled =
+        processing || !playing;
+
+    element('new-game').disabled = processing;
+
+    if (processing) {
+
+        document.querySelectorAll(
+            '#host-panel button'
+        ).forEach(button => {
+
+            button.disabled = true;
+
+        });
+    }
+}
 
 async function execute(action) {
 
@@ -222,11 +496,7 @@ async function execute(action) {
 
     processing = true;
 
-    const buttons = [
-        ...document.querySelectorAll('#host-panel button')
-    ].filter(button => !button.disabled);
-
-    buttons.forEach(button => button.disabled = true);
+    applyState();
 
     try {
 
@@ -235,13 +505,25 @@ async function execute(action) {
     } catch (error) {
 
         message('Error: ' + error.message);
+
         console.error(error);
+
+        try {
+
+            await refreshGame();
+
+        } catch (refreshError) {
+
+            console.error(refreshError);
+        }
 
     } finally {
 
-        buttons.forEach(button => button.disabled = false);
-
         processing = false;
+
+        // No habilitar indiscriminadamente los botones.
+
+        applyState();
     }
 }
 
@@ -269,19 +551,18 @@ async function loadGenres() {
 
         label.append(input, ' ' + genre.name);
 
-        container.append(
-            label,
-            document.createElement('br')
-        );
-
+        container.appendChild(label);
     });
 }
 
 // ========================================
-// 4. CONFIGURACION DE RONDAS
+// 4. CONFIGURACION Y SINCRONIZACION
 // ========================================
 
 async function createRound() {
+
+    const selectionMode =
+        element('selection-mode').value;
 
     const genres = [
         ...document.querySelectorAll(
@@ -289,16 +570,17 @@ async function createRound() {
         )
     ].map(input => input.value);
 
-    const selectionMode =
-        element('selection-mode').value;
-
     if (selectionMode === 'genres' && !genres.length) {
 
-        throw new Error('Seleccioná al menos un género.');
+        throw new Error(
+            'Seleccioná al menos un género.'
+        );
     }
 
     const round = await bingo.createRound(
+
         currentRoomId,
+
         {
             songCount: Number(
                 element('song-count').value
@@ -316,58 +598,106 @@ async function createRound() {
 
     currentRoundId = round.round_id;
 
-    await refreshRounds();
+    lastSong = null;
 
-    message('Ronda creada correctamente.');
+    await refreshGame();
+
+    message(
+        'Ronda creada. Ahora prepará los cartones.'
+    );
 }
 
-async function refreshRounds() {
+async function refreshGame() {
 
-    const rounds = await bingo.getRounds(currentRoomId);
+    const previousRoundId = currentRoundId;
+
+    const [room, updatedRounds] = await Promise.all([
+
+        getRoom(currentRoomId),
+
+        bingo.getRounds(currentRoomId)
+
+    ]);
+
+    roomStatus = room.status;
+
+    rounds = updatedRounds;
+
+    const activeRound = rounds.find(
+        round => round.status === 'playing'
+    );
+
+    const waitingRound = rounds.find(
+        round => round.status === 'waiting'
+    );
+
+    if (activeRound) {
+
+        currentRoundId = activeRound.id;
+
+    } else if (!selectedRound()) {
+
+        currentRoundId =
+            waitingRound?.id ||
+            rounds[0]?.id ||
+            null;
+    }
+
+    if (previousRoundId !== currentRoundId) {
+
+        stopPlayback();
+
+        lastSong = null;
+
+        element('current-song').textContent = '';
+    }
 
     const selector = element('round-selector');
 
-    selector.replaceChildren(
-        new Option('Seleccionar ronda', '')
-    );
+    const labels = {
+
+        waiting: 'Preparación',
+
+        playing: 'En juego',
+
+        finished: 'Finalizada'
+
+    };
+
+    selector.replaceChildren();
 
     rounds.forEach(round => {
 
         selector.add(new Option(
 
-            `Ronda ${round.round_number} - ${round.status}`,
+            `Ronda ${round.round_number} — ${labels[round.status]}`,
 
             round.id
 
         ));
     });
 
-    if (!rounds.some(round => round.id === currentRoundId)) {
-
-        currentRoundId = null;
-    }
-
     selector.value = currentRoundId || '';
 
-    await selectRound();
-}
+    if (currentRoundId) {
 
-async function selectRound() {
+        await refreshCards();
 
-    currentRoundId = element('round-selector').value;
+        await refreshPlayedSongs();
 
-    const selected = Boolean(currentRoundId);
+    } else {
 
-    element('cards-section').hidden = !selected;
-    element('playback-section').hidden = !selected;
-    element('prizes-section').hidden = !selected;
+        cards = [];
+        playedSongs = [];
 
-    element('current-song').textContent = '';
+        element('cards-preview').replaceChildren();
 
-    if (!selected) return;
+        element('prize-card').replaceChildren();
 
-    await refreshCards();
-    await refreshPlayedSongs();
+        element('played-songs').replaceChildren();
+    }
+
+    applyState();
 }
 
 // ========================================
@@ -380,91 +710,121 @@ async function generateCards() {
         element('card-quantity').value
     );
 
+    if (!Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 50) {
+
+        throw new Error(
+            'Ingresá entre 1 y 50 cartones.'
+        );
+    }
+
     await bingo.generatePrintedCards(
+
         currentRoundId,
+
         quantity
     );
 
     await refreshCards();
 
-    message('Cartones generados correctamente.');
+    message(
+        'Cartones generados. Podés imprimirlos o iniciar la ronda.'
+    );
 }
 
 async function refreshCards() {
 
-    const cards = await bingo.getCards(currentRoundId);
+    cards = await bingo.getCards(currentRoundId);
 
     const preview = element('cards-preview');
 
     const prizeSelector = element('prize-card');
 
+    const previousCard = prizeSelector.value;
+
     preview.replaceChildren();
+
     prizeSelector.replaceChildren();
 
-    cards
-        .filter(card => card.format === 'printed')
-        .forEach(card => {
+    const round = selectedRound();
 
-            prizeSelector.add(new Option(
-                `Cartón ${card.card_number}`,
-                card.id
-            ));
+    cards.filter(
+        card => card.format === 'printed'
+    ).forEach(card => {
 
-            const article =
-                document.createElement('article');
+        prizeSelector.add(new Option(
 
-            article.className = 'bingo-card';
+            `Cartón ${card.card_number}`,
 
-            const title = document.createElement('h4');
+            card.id
 
-            title.textContent =
-                `Bingo Musical - Cartón ${card.card_number}`;
+        ));
 
-            const table = document.createElement('table');
+        const article =
+            document.createElement('article');
 
-            table.style.borderCollapse = 'collapse';
+        article.className = 'bingo-card';
 
-            const cells = [...card.bingo_card_cells]
-                .sort((a, b) => a.position - b.position);
+        const title =
+            document.createElement('h4');
 
-            for (let row = 0; row < 3; row++) {
+        title.textContent =
+            `Bingo Musical — Ronda ${round.round_number} — Cartón ${card.card_number}`;
 
-                const tr = table.insertRow();
+        const table =
+            document.createElement('table');
 
-                for (let column = 0; column < 3; column++) {
+        const cells = [...card.bingo_card_cells]
+            .sort((a, b) => a.position - b.position);
 
-                    const cell = cells[row * 3 + column];
+        for (let row = 0; row < 3; row++) {
 
-                    const td = tr.insertCell();
+            const tr = table.insertRow();
 
-                    td.style.border = '1px solid black';
-                    td.style.padding = '12px';
-                    td.style.width = '140px';
-                    td.style.height = '70px';
-                    td.style.textAlign = 'center';
+            for (let column = 0; column < 3; column++) {
 
-                    const song = cell?.bingo_songs;
+                const cell = cells[row * 3 + column];
 
-                    const name = document.createElement('strong');
+                const td = tr.insertCell();
 
-                    name.textContent = song?.title || '';
+                const name =
+                    document.createElement('strong');
 
-                    const artist = document.createElement('small');
+                name.textContent =
+                    cell?.bingo_songs?.title || '';
 
-                    artist.textContent = song?.artist || '';
+                const artist =
+                    document.createElement('small');
 
-                    td.append(
-                        name,
-                        document.createElement('br'),
-                        artist
-                    );
-                }
+                artist.textContent =
+                    cell?.bingo_songs?.artist || '';
+
+                td.append(
+
+                    name,
+
+                    document.createElement('br'),
+
+                    artist
+
+                );
             }
+        }
 
-            article.append(title, table);
+        article.append(title, table);
 
-            preview.appendChild(article);
-        });
+        preview.appendChild(article);
+    });
+
+    if ([...prizeSelector.options].some(
+        option => option.value === previousCard
+    )) {
+
+        prizeSelector.value = previousCard;
+    }
+
+    applyState();
 }
 
 function printCards() {
@@ -474,6 +834,7 @@ function printCards() {
     if (!preview.children.length) {
 
         message('Primero generá los cartones.');
+
         return;
     }
 
@@ -482,6 +843,7 @@ function printCards() {
     if (!printWindow) {
 
         message('Permití las ventanas emergentes.');
+
         return;
     }
 
@@ -511,10 +873,15 @@ function printCards() {
 
                 table {
                     width: 100%;
+                    border-collapse: collapse;
                     table-layout: fixed;
                 }
 
                 td {
+                    border: 1px solid black;
+                    padding: 12px;
+                    height: 65px;
+                    text-align: center;
                     overflow-wrap: anywhere;
                 }
 
@@ -534,7 +901,6 @@ function printCards() {
         </body>
 
         </html>
-
     `);
 
     printWindow.document.close();
@@ -545,12 +911,12 @@ function printCards() {
 }
 
 // ========================================
-// 6. CONTROL DE RONDAS
+// 6. REPRODUCCION MUSICAL
 // ========================================
 
 async function refreshPlayedSongs() {
 
-    const songs = await bingo.getPlayedSongs(
+    playedSongs = await bingo.getPlayedSongs(
         currentRoundId
     );
 
@@ -558,129 +924,22 @@ async function refreshPlayedSongs() {
 
     list.replaceChildren();
 
-    songs.forEach(item => {
+    playedSongs.forEach(item => {
 
         const li = document.createElement('li');
 
         const song = item.bingo_songs;
 
         li.textContent =
-            `${song?.title || ''} - ${song?.artist || ''}`;
+            `${song?.title || ''} — ${song?.artist || ''}`;
 
         list.appendChild(li);
-
     });
+
+    applyState();
 }
-
-// ========================================
-// 7. EVENTOS
-// ========================================
-
-function bindEvents() {
-
-    element('selection-mode').addEventListener(
-        'change',
-        event => {
-
-            element('genres-fieldset').hidden =
-                event.target.value !== 'genres';
-
-        }
-    );
-
-    element('round-form').addEventListener(
-        'submit',
-        event => {
-
-            event.preventDefault();
-
-            execute(createRound);
-
-        }
-    );
-
-    element('round-selector').addEventListener(
-        'change',
-        () => execute(selectRound)
-    );
-
-    element('delete-round').onclick = () => execute(
-        async () => {
-
-            if (!currentRoundId) return;
-
-            if (!confirm('¿Eliminar esta ronda?')) return;
-
-            await bingo.deleteRound(currentRoundId);
-
-            currentRoundId = null;
-
-            await refreshRounds();
-
-            message('Ronda eliminada.');
-        }
-    );
-
-    element('generate-cards').onclick =
-        () => execute(generateCards);
-
-    element('print-cards').onclick = printCards;
-
-    element('start-round').onclick = () => execute(
-        async () => {
-
-            await bingo.startRound(currentRoundId);
-
-            await refreshRounds();
-
-            message('Ronda iniciada.');
-        }
-    );
-
-   element('next-song').onclick =
-    () => execute(playNextSong);
-
-    element('finish-round').onclick = () => execute(
-        async () => {
-
-            if (!confirm('¿Finalizar esta ronda?')) return;
-
-            await bingo.finishRound(currentRoundId);
-
-            await refreshRounds();
-
-            message('Ronda finalizada.');
-        }
-    );
-
-   element('claim-line').onclick =
-    () => execute(() => validatePrize('line'));
-
-   element('claim-bingo').onclick =
-    () => execute(() => validatePrize('bingo'));
-
-    element('finish-game').onclick = () => execute(
-        async () => {
-
-            if (!confirm('¿Finalizar toda la partida?')) return;
-
-            await bingo.finishGame(currentRoomId);
-
-            await refreshRounds();
-
-            message('Partida finalizada.');
-        }
-    );
-}
-
-
-// ========================================
-// 8. REPRODUCCION MUSICAL
-// ========================================
 
 async function playNextSong() {
-
-    if (!currentRoundId) return;
 
     const roundId = currentRoundId;
 
@@ -688,60 +947,89 @@ async function playNextSong() {
 
     if (song.completed) {
 
-        message('Todas las canciones fueron reproducidas.');
+        message(
+            'Todas las canciones fueron reproducidas.'
+        );
+
+        await refreshPlayedSongs();
 
         return;
     }
-
-    const selector = element('round-selector');
-
-    selector.disabled = true;
 
     try {
 
         message('Cargando canción...');
 
         element('current-song').textContent =
-            'Canción ' + song.position;
+            `Canción ${song.position}`;
 
         await playSong(song, remaining => {
 
             element('current-song').textContent =
-                'Canción ' + song.position +
-                ' | ' + remaining + ' segundos';
+                `Canción ${song.position} | ${remaining} segundos`;
 
         });
 
         await bingo.confirmSong(
+
             roundId,
+
             song.song_id
         );
 
+        lastSong = song;
+
         element('current-song').textContent =
-            song.title + ' - ' + song.artist;
+            `${song.title} — ${song.artist}`;
 
         await refreshPlayedSongs();
 
-        message('Canción reproducida correctamente.');
+        message(
+            'Fragmento completado. Podés continuar o verificar un premio.'
+        );
 
     } catch (error) {
 
         stopPlayback();
 
         message(
-            'No se confirmó la canción. ' +
-            'Podés volver a intentarlo. ' +
+
+            'La canción no fue confirmada. ' +
+
+            'Presioná Siguiente canción para reintentar. ' +
+
             error.message
         );
 
-    } finally {
-
-        selector.disabled = false;
+        await refreshPlayedSongs();
     }
 }
 
+async function repeatSong() {
+
+    if (!lastSong) return;
+
+    const song = lastSong;
+
+    message('Repitiendo el último fragmento.');
+
+    await playSong(song, remaining => {
+
+        element('current-song').textContent =
+            `Repetición | ${remaining} segundos`;
+
+    });
+
+    element('current-song').textContent =
+        `${song.title} — ${song.artist}`;
+
+    message(
+        'Repetición finalizada. El historial no fue modificado.'
+    );
+}
+
 // ========================================
-// 9. VALIDACION DE PREMIOS
+// 7. VALIDACION DE PREMIOS
 // ========================================
 
 async function validatePrize(claimType) {
@@ -756,27 +1044,212 @@ async function validatePrize(claimType) {
     }
 
     const result = await bingo.claimPrize(
+
         cardId,
+
         claimType
     );
 
-    const prize = claimType === 'line'
-        ? 'Línea'
-        : 'Bingo';
+    const prize =
+        claimType === 'line' ? 'Línea' : 'Bingo';
 
     if (result.approved) {
 
-        message(prize + ' válido. ¡Felicitaciones!');
+        message(`${prize} válido. ¡Felicitaciones!`);
 
-        alert('¡' + prize.toUpperCase() + ' VÁLIDO!');
+        alert(`¡${prize.toUpperCase()} VÁLIDO!`);
 
     } else {
 
         message(
-            prize + ' no válido. ' +
-            'El cartón todavía no cumple las condiciones.'
+            `${prize} no válido. El cartón todavía no cumple las condiciones.`
         );
 
-        alert(prize + ' no válido.');
+        alert(`${prize} no válido.`);
     }
+}
+
+// ========================================
+// 8. REINICIO DE PARTIDA
+// ========================================
+
+async function resetGame() {
+
+    const confirmed = confirm(
+
+        '¿Reiniciar toda la partida?\n\n' +
+
+        'Se borrarán las canciones reproducidas, ' +
+
+        'las marcas y los premios obtenidos.\n\n' +
+
+        'Se conservarán los cartones, las rondas ' +
+
+        'y los participantes.'
+    );
+
+    if (!confirmed) return;
+
+    stopPlayback();
+
+    await bingo.resetGame(currentRoomId);
+
+    lastSong = null;
+
+    currentRoundId = null;
+
+    element('current-song').textContent = '';
+
+    await refreshGame();
+
+    message(
+        'Partida reiniciada. Los cartones se conservaron.'
+    );
+}
+
+// ========================================
+// 9. EVENTOS
+// ========================================
+
+function bindEvents() {
+
+    element('selection-mode').onchange = event => {
+
+        element('genres-fieldset').hidden =
+            event.target.value !== 'genres';
+    };
+
+    element('round-form').onsubmit = event => {
+
+        event.preventDefault();
+
+        execute(createRound);
+    };
+
+    element('round-selector').onchange = event => {
+
+        const nextRoundId = event.target.value;
+
+        execute(async () => {
+
+            stopPlayback();
+
+            currentRoundId = nextRoundId;
+
+            lastSong = null;
+
+            element('current-song').textContent = '';
+
+            await refreshGame();
+        });
+    };
+
+    element('delete-round').onclick = () => execute(
+
+        async () => {
+
+            if (!currentRoundId) return;
+
+            if (!confirm(
+
+                '¿Eliminar esta ronda y sus cartones?'
+
+            )) return;
+
+            await bingo.deleteRound(currentRoundId);
+
+            currentRoundId = null;
+
+            lastSong = null;
+
+            await refreshGame();
+
+            message('Ronda eliminada.');
+        }
+    );
+
+    element('generate-cards').onclick =
+        () => execute(generateCards);
+
+    element('print-cards').onclick = printCards;
+
+    element('start-round').onclick = () => execute(
+
+        async () => {
+
+            await bingo.startRound(currentRoundId);
+
+            await refreshGame();
+
+            message(
+                'Ronda iniciada. Reproducí la primera canción.'
+            );
+        }
+    );
+
+    element('next-song').onclick =
+        () => execute(playNextSong);
+
+    element('repeat-song').onclick =
+        () => execute(repeatSong);
+
+    element('claim-line').onclick =
+        () => execute(() => validatePrize('line'));
+
+    element('claim-bingo').onclick =
+        () => execute(() => validatePrize('bingo'));
+
+    element('finish-round').onclick = () => execute(
+
+        async () => {
+
+            if (!confirm(
+                '¿Finalizar esta ronda?'
+            )) return;
+
+            stopPlayback();
+
+            await bingo.finishRound(currentRoundId);
+
+            lastSong = null;
+
+            await refreshGame();
+
+            message(
+                'Ronda finalizada. Seleccioná la siguiente ronda o finalizá la partida.'
+            );
+        }
+    );
+
+    element('reset-game').onclick =
+        () => execute(resetGame);
+
+    element('finish-game').onclick = () => execute(
+
+        async () => {
+
+            if (!confirm(
+
+                '¿Finalizar toda la partida? ' +
+
+                'Después no podrás reiniciarla.'
+
+            )) return;
+
+            stopPlayback();
+
+            await bingo.finishGame(currentRoomId);
+
+            lastSong = null;
+
+            await refreshGame();
+
+            message('Partida finalizada.');
+        }
+    );
+
+    element('new-game').onclick = () => {
+
+        window.location.reload();
+    };
 }
