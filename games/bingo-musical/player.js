@@ -1,12 +1,13 @@
 
 // OBENSGAMES
-// 011E.1 - Playback Controller
+// 011E.4 - Playback Stabilization
 // Fecha: 09/12/2026
 
 let apiPromise = null;
 let playerPromise = null;
 let player = null;
 let activePlayback = null;
+let playbackRequest = 0;
 
 // ========================================
 // 1. API DE YOUTUBE
@@ -67,7 +68,7 @@ function loadYouTubeAPI() {
 }
 
 // ========================================
-// 2. REPRODUCTOR PERSISTENTE
+// 2. INICIALIZACION DEL REPRODUCTOR
 // ========================================
 
 async function initializePlayer() {
@@ -116,13 +117,13 @@ async function initializePlayer() {
 
                 playerVars: {
 
-                    controls: 0,
+                    controls: 1,
 
                     playsinline: 1,
 
                     rel: 0,
 
-                    disablekb: 1,
+                    disablekb: 0,
 
                     origin: window.location.origin
                 },
@@ -134,13 +135,6 @@ async function initializePlayer() {
                         clearTimeout(timeout);
 
                         resolve(event.target);
-                    },
-
-                    onStateChange: event => {
-
-                        activePlayback?.onStateChange(
-                            event.data
-                        );
                     },
 
                     onError: event => {
@@ -164,10 +158,12 @@ async function initializePlayer() {
 }
 
 // ========================================
-// 3. CONTROLES DE REPRODUCCION
+// 3. CONTROLES PUBLICOS
 // ========================================
 
 export function stopPlayback() {
+
+    playbackRequest++;
 
     if (activePlayback) {
 
@@ -223,7 +219,14 @@ export async function playSong(
 
     stopPlayback();
 
+    const request = playbackRequest;
+
     const ytPlayer = await initializePlayer();
+
+    if (request !== playbackRequest) {
+
+        throw new Error('Reproducción cancelada.');
+    }
 
     const start = Number(song.start_seconds);
 
@@ -251,37 +254,53 @@ export async function playSong(
     return new Promise((resolve, reject) => {
 
         let timer = null;
-        let watchdog = null;
+
         let settled = false;
+
         let started = false;
-        let paused = false;
+
         let state = 'loading';
 
+        let elapsed = 0;
+
+        let previousTime = null;
+
+        let previousTick = null;
+
+        let previousWallTime = null;
+
+        let lastProgress = Date.now();
+
+        let lastVideoError = null;
+
+        // ====================================
+        // 5. ESTADO Y CONTADOR
+        // ====================================
+
         function setState(value) {
+
+            if (state === value) return;
 
             state = value;
 
             onStatus?.(value);
         }
 
-        function clearWatchdog() {
+        function updateCountdown() {
 
-            clearTimeout(watchdog);
+            const remaining = Math.max(
 
-            watchdog = null;
-        }
+                0,
 
-        function armWatchdog() {
+                Math.ceil(duration - elapsed)
+            );
 
-            clearWatchdog();
+            if (remaining !== previousTick) {
 
-            watchdog = setTimeout(() => {
+                previousTick = remaining;
 
-                finish(new Error(
-                    'YouTube no pudo continuar la reproducción.'
-                ));
-
-            }, 45000);
+                onTick?.(remaining);
+            }
         }
 
         function correctVideo() {
@@ -297,8 +316,6 @@ export async function playSong(
             settled = true;
 
             clearInterval(timer);
-
-            clearWatchdog();
 
             activePlayback = null;
 
@@ -320,118 +337,211 @@ export async function playSong(
             }
         }
 
-        function updateTimer() {
+        // ====================================
+        // 6. MONITOREO DE LA REPRODUCCION
+        // ====================================
 
-            if (settled || paused) return;
+        function monitorPlayback() {
 
-            if (!correctVideo()) return;
+            if (settled) return;
 
-            if (!started) return;
+            const now = Date.now();
+
+            const YT = window.YT.PlayerState;
+
+            const videoState =
+                ytPlayer.getPlayerState();
 
             const currentTime =
                 ytPlayer.getCurrentTime();
 
-            if (!Number.isFinite(currentTime)) return;
+            const validVideo = correctVideo();
 
-            const remaining = Math.max(
+            const validTime =
+                Number.isFinite(currentTime);
 
-                0,
+            // No contabilizar contenido que no
+            // corresponda al video seleccionado.
 
-                end - currentTime
-            );
+            if (!validVideo || !validTime) {
 
-            onTick?.(
+                previousTime = null;
 
-                Math.min(
-                    duration,
-                    Math.ceil(remaining)
-                )
-            );
-
-            if (currentTime >= end) {
-
-                finish();
-            }
-        }
-
-        function onStateChange(value) {
-
-            if (settled || !correctVideo()) return;
-
-            const YT = window.YT.PlayerState;
-
-            if (value === YT.PLAYING) {
-
-                if (paused) {
-
-                    ytPlayer.pauseVideo();
-
-                    return;
-                }
-
-                const currentTime =
-                    ytPlayer.getCurrentTime();
-
-                // Ignorar eventos de transicion.
-
-                if (
-
-                    currentTime < start - 1 ||
-
-                    currentTime >= end
-
-                ) return;
-
-                started = true;
-
-                clearWatchdog();
-
-                setState('playing');
-            }
-
-            if (value === YT.BUFFERING && !paused) {
+                previousWallTime = null;
 
                 setState('loading');
 
-                armWatchdog();
-            }
+            } else if (videoState === YT.PLAYING) {
 
-            if (value === YT.PAUSED && started) {
+                if (!started) {
 
-                updateTimer();
+                    // Esperar que el video llegue
+                    // al inicio del fragmento.
 
-                if (settled) return;
+                    if (
 
-                paused = true;
+                        currentTime >= start - 0.5 &&
 
-                clearWatchdog();
+                        currentTime <= start + 2
 
-                setState('paused');
-            }
+                    ) {
 
-            if (value === YT.ENDED && started) {
+                        started = true;
 
-                const currentTime =
-                    ytPlayer.getCurrentTime();
+                        previousTime = currentTime;
 
-                if (currentTime >= end - 0.5) {
+                        previousWallTime = now;
 
-                    finish();
+                        lastProgress = now;
+
+                        setState('playing');
+
+                    } else {
+
+                        setState('loading');
+                    }
 
                 } else {
 
-                    finish(new Error(
-                        'El video terminó antes del fragmento.'
-                    ));
+                    setState('playing');
+
+                    if (
+
+                        previousTime !== null &&
+
+                        previousWallTime !== null
+
+                    ) {
+
+                        const difference =
+                            currentTime - previousTime;
+
+                        const wallDifference =
+                            (now - previousWallTime) / 1000;
+
+                        // Ignorar saltos bruscos de
+                        // posicion y discontinuidades.
+
+                        if (
+
+                            difference > 0 &&
+
+                            difference <=
+                                wallDifference + 0.5 &&
+
+                            currentTime >= start - 0.5 &&
+
+                            currentTime <= end + 1
+
+                        ) {
+
+                            elapsed += difference;
+
+                            lastProgress = now;
+                        }
+                    }
+
+                    previousTime = currentTime;
+
+                    previousWallTime = now;
+
+                    updateCountdown();
+
+                    if (elapsed >= duration - 0.15) {
+
+                        finish();
+
+                        return;
+                    }
+
+                    // Si se adelanta o retrocede
+                    // manualmente fuera del fragmento,
+                    // volver a la posicion pendiente.
+
+                    if (
+
+                        currentTime < start - 0.5 ||
+
+                        currentTime >= end + 1
+
+                    ) {
+
+                        previousTime = null;
+
+                        previousWallTime = null;
+
+                        ytPlayer.seekTo(
+                            start + elapsed,
+                            true
+                        );
+                    }
                 }
+
+            } else if (
+
+                videoState === YT.PAUSED &&
+
+                started
+
+            ) {
+
+                previousTime = null;
+
+                previousWallTime = null;
+
+                lastProgress = now;
+
+                // La pausa puede venir de YouTube
+                // o de los botones de Obensgames.
+
+                setState('paused');
+
+            } else {
+
+                // Carga, transiciones, buffering
+                // o finalizaciones no confirmadas.
+
+                previousTime = null;
+
+                previousWallTime = null;
+
+                setState('loading');
+            }
+
+            // Tolerar interrupciones prolongadas
+            // sin confirmar canciones incompletas.
+
+            if (
+
+                state !== 'paused' &&
+
+                now - lastProgress > 180000
+
+            ) {
+
+                finish(new Error(
+
+                    lastVideoError
+
+                        ? 'Error de YouTube: ' +
+                          lastVideoError
+
+                        : 'No se pudo completar el fragmento. Reintentá la canción.'
+                ));
             }
         }
 
+        // ====================================
+        // 7. PAUSA Y CONTINUACION
+        // ====================================
+
         function pause() {
 
-            paused = true;
+            previousTime = null;
 
-            clearWatchdog();
+            previousWallTime = null;
+
+            lastProgress = Date.now();
 
             ytPlayer.pauseVideo();
 
@@ -440,40 +550,71 @@ export async function playSong(
 
         function resume() {
 
-            paused = false;
+            previousTime = null;
+
+            previousWallTime = null;
+
+            lastProgress = Date.now();
 
             setState('loading');
 
-            armWatchdog();
-
             ytPlayer.playVideo();
         }
+
+        // ====================================
+        // 8. REPETICION
+        // ====================================
 
         function restart() {
 
             started = false;
 
-            paused = false;
+            elapsed = 0;
 
-            onTick?.(duration);
+            previousTime = null;
+
+            previousWallTime = null;
+
+            previousTick = null;
+
+            lastProgress = Date.now();
+
+            lastVideoError = null;
+
+            updateCountdown();
 
             setState('loading');
-
-            armWatchdog();
 
             ytPlayer.seekTo(start, true);
 
             ytPlayer.playVideo();
         }
 
+        // ====================================
+        // 9. ERRORES DE YOUTUBE
+        // ====================================
+
         function onError(code) {
 
-            if (!correctVideo()) return;
+            lastVideoError = code;
 
-            finish(new Error(
-                'Error de YouTube: ' + code
-            ));
+            if (
+
+                correctVideo() &&
+
+                [2, 100, 101, 150, 153].includes(code)
+
+            ) {
+
+                finish(new Error(
+                    'Error de YouTube: ' + code
+                ));
+            }
         }
+
+        // ====================================
+        // 10. INICIAR FRAGMENTO
+        // ====================================
 
         activePlayback = {
 
@@ -485,32 +626,35 @@ export async function playSong(
 
             restart,
 
-            onStateChange,
-
             onError,
 
             getState: () => state
         };
 
-        onTick?.(duration);
+        updateCountdown();
 
-        setState('loading');
+        onStatus?.('loading');
 
-        armWatchdog();
+        timer = setInterval(() => {
 
-        timer = setInterval(updateTimer, 100);
+            try {
+
+                monitorPlayback();
+
+            } catch (error) {
+
+                finish(error);
+            }
+
+        }, 100);
 
         try {
-
-            // El final del fragmento se controla
-            // localmente, no mediante endSeconds.
 
             ytPlayer.loadVideoById({
 
                 videoId: song.youtube_id,
 
                 startSeconds: start
-
             });
 
         } catch (error) {
