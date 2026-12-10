@@ -1,6 +1,5 @@
-
 // OBENSGAMES
-// 011E.2 - Host State Management
+// 012E.4 - Host State Adaptation
 // Fecha: 09/12/2026
 
 // ========================================
@@ -88,7 +87,7 @@ export function updateHostState({
         loading || reproducing || paused;
 
     const canConfigure =
-        roomStatus === 'waiting' && !busy;
+        !finished && !busy && !activePlayback;
 
     // ====================================
     // 3. CONFIGURACION
@@ -96,7 +95,7 @@ export function updateHostState({
 
     setVisible(
         'configuration-section',
-        roomStatus === 'waiting'
+        !finished
     );
 
     setEnabled(
@@ -106,12 +105,15 @@ export function updateHostState({
 
     setEnabled(
         'round-selector',
-        !busy && !hasActiveRound && !finished
+        !busy &&
+        !hasActiveRound &&
+        !activePlayback &&
+        !finished
     );
 
     setVisible(
         'delete-round',
-        waiting && roomStatus === 'waiting'
+        waiting
     );
 
     setEnabled(
@@ -130,12 +132,14 @@ export function updateHostState({
 
     setEnabled(
         'generate-cards',
-        waiting && !busy
+        waiting && canConfigure
     );
 
     setEnabled(
         'print-cards',
-        hasPrintedCards && !busy
+        waiting &&
+        hasPrintedCards &&
+        !busy
     );
 
     // ====================================
@@ -157,7 +161,8 @@ export function updateHostState({
         waiting &&
         hasCards &&
         !hasActiveRound &&
-        !busy
+        !busy &&
+        !activePlayback
     );
 
     setVisible(
