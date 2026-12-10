@@ -1,6 +1,5 @@
-
 // OBENSGAMES
-// 011E.3 - Playback Controls Integration
+// 012E.3 - Host Interface Adaptation
 // Fecha: 09/12/2026
 
 import * as bingo from './bingo-service.js';
@@ -172,6 +171,11 @@ export async function initializeHost(roomId) {
                        value="30"
                        required>
 
+                <p>
+                    Se podrán incorporar canciones adicionales
+                    para generar cartones diferentes.
+                </p>
+
                 <label for="clip-seconds">
                     Duración del fragmento (segundos)
                 </label>
@@ -208,13 +212,11 @@ export async function initializeHost(roomId) {
                 </fieldset>
 
                 <p>
-
                     <button id="create-round"
                             class="primary-action"
                             type="submit">
                         Crear ronda
                     </button>
-
                 </p>
 
             </form>
@@ -356,11 +358,15 @@ export async function initializeHost(roomId) {
                 Verificar línea
             </button>
 
-           <p id="prize-result"
+            <button id="claim-bingo" type="button">
+                Verificar bingo
+            </button>
+
+            <p id="prize-result"
                role="status"
                aria-live="polite"
                hidden>
-           </p>
+            </p>
 
         </section>
 
@@ -423,6 +429,18 @@ function selectedRound() {
     return rounds.find(
         round => round.id === currentRoundId
     ) || null;
+}
+
+function clearPrizeResult() {
+
+    const result = element('prize-result');
+
+    if (result) {
+
+        result.hidden = true;
+
+        result.textContent = '';
+    }
 }
 
 function applyState() {
@@ -499,14 +517,17 @@ function applyState() {
             : '';
 
     element('cards-count').textContent =
-        `${printedCards.length} cartones impresos preparados.`;
+        `${printedCards.length} cartones impresos preparados. ` +
+        `${songCount} canciones asignadas a la ronda.`;
 
     document.querySelectorAll(
         '#round-form input, #round-form select, #round-form button'
     ).forEach(control => {
 
         control.disabled =
-            processing || roomStatus !== 'waiting';
+            processing ||
+            finished ||
+            playbackIsActive();
     });
 
     element('card-quantity').disabled =
@@ -592,6 +613,13 @@ async function loadGenres() {
 
 async function createRound() {
 
+    if (playbackIsActive()) {
+
+        throw new Error(
+            'Esperá a que termine el fragmento musical.'
+        );
+    }
+
     const selectionMode =
         element('selection-mode').value;
 
@@ -607,6 +635,10 @@ async function createRound() {
             'Seleccioná al menos un género.'
         );
     }
+
+    const activeRound = rounds.find(
+        item => item.status === 'playing'
+    );
 
     const round = await bingo.createRound(
 
@@ -627,14 +659,24 @@ async function createRound() {
         }
     );
 
-    currentRoundId = round.round_id;
+    if (!activeRound) {
 
-    lastSong = null;
+        cancelCurrentPlayback();
+
+        clearPrizeResult();
+
+        currentRoundId = round.round_id;
+
+        lastSong = null;
+    }
 
     await refreshGame();
 
     message(
-        'Ronda creada. Ahora prepará los cartones.'
+
+        activeRound
+            ? `Ronda ${round.round_number} creada. La ronda activa se conserva.`
+            : 'Ronda creada. Ahora prepará los cartones.'
     );
 }
 
@@ -675,10 +717,13 @@ async function refreshGame() {
 
     if (
         previousRoundId !== currentRoundId ||
-        selectedRound()?.status !== 'playing'
+        selectedRound()?.status !== 'playing' ||
+        roomStatus === 'finished'
     ) {
 
         cancelCurrentPlayback();
+
+        clearPrizeResult();
 
         lastSong = null;
 
@@ -753,6 +798,16 @@ async function generateCards() {
         );
     }
 
+    if (selectedRound()?.status !== 'waiting') {
+
+        throw new Error(
+            'La ronda debe estar en preparación.'
+        );
+    }
+
+    const previousSongCount =
+        Number(selectedRound()?.filters?.song_count) || 0;
+
     await bingo.generatePrintedCards(
 
         currentRoundId,
@@ -760,11 +815,30 @@ async function generateCards() {
         quantity
     );
 
-    await refreshCards();
+    await refreshGame();
 
-    message(
-        'Cartones generados. Podés imprimirlos o iniciar la ronda.'
-    );
+    const updatedSongCount =
+        Number(selectedRound()?.filters?.song_count) || 0;
+
+    const extraSongs =
+        Math.max(0, updatedSongCount - previousSongCount);
+
+    if (extraSongs > 0) {
+
+        message(
+            `Se generaron ${quantity} cartones. ` +
+            `Se incorporaron ${extraSongs} canciones adicionales ` +
+            `para evitar cartones idénticos. ` +
+            `Total de canciones: ${updatedSongCount}.`
+        );
+
+    } else {
+
+        message(
+            `Se generaron ${quantity} cartones. ` +
+            'Podés imprimirlos o iniciar la ronda.'
+        );
+    }
 }
 
 async function refreshCards() {
@@ -870,76 +944,85 @@ function printCards() {
         return;
     }
 
-    const printWindow = window.open('', '_blank');
+    element('print-area')?.remove();
 
-    if (!printWindow) {
+    element('print-styles')?.remove();
 
-        message('Permití las ventanas emergentes.');
+    const printArea = document.createElement('div');
 
-        return;
-    }
+    printArea.id = 'print-area';
 
-    printWindow.document.write(`
+    printArea.innerHTML = preview.innerHTML;
 
-        <!DOCTYPE html>
+    const styles = document.createElement('style');
 
-        <html lang="es">
+    styles.id = 'print-styles';
 
-        <head>
+    styles.textContent = `
 
-            <meta charset="UTF-8">
+        #print-area {
+            display: none;
+        }
 
-            <title>Obensgames - Cartones</title>
+        @media print {
 
-            <style>
+            @page {
+                size: A4;
+                margin: 12mm;
+            }
 
-                body {
-                    font-family: Arial, sans-serif;
-                    color: black;
-                }
+            body > *:not(#print-area) {
+                display: none !important;
+            }
 
-                article {
-                    break-inside: avoid;
-                    margin-bottom: 24px;
-                }
+            body {
+                margin: 0;
+                padding: 0;
+                background: white;
+            }
 
-                table {
-                    width: 100%;
-                    border-collapse: collapse;
-                    table-layout: fixed;
-                }
+            #print-area {
+                display: block !important;
+                color: black;
+                background: white;
+                font-family: Arial, sans-serif;
+            }
 
-                td {
-                    border: 1px solid black;
-                    padding: 12px;
-                    height: 65px;
-                    text-align: center;
-                    overflow-wrap: anywhere;
-                }
+            #print-area article {
+                break-inside: avoid;
+                page-break-inside: avoid;
+                margin-bottom: 24px;
+            }
 
-                @page {
-                    size: A4;
-                    margin: 12mm;
-                }
+            #print-area table {
+                width: 100%;
+                border-collapse: collapse;
+                table-layout: fixed;
+            }
 
-            </style>
+            #print-area td {
+                border: 1px solid black;
+                padding: 12px;
+                height: 65px;
+                text-align: center;
+                overflow-wrap: anywhere;
+            }
+        }
+    `;
 
-        </head>
+    document.head.appendChild(styles);
 
-        <body>
+    document.body.appendChild(printArea);
 
-            ${preview.innerHTML}
+    window.addEventListener('afterprint', () => {
 
-        </body>
+        printArea.remove();
 
-        </html>
-    `);
+        styles.remove();
 
-    printWindow.document.close();
+    }, { once: true });
 
-    printWindow.focus();
-
-    printWindow.print();
+    window.print();
 }
 
 // ========================================
@@ -971,8 +1054,6 @@ async function refreshPlayedSongs() {
 
         list.appendChild(li);
     });
-
-    // Recuperar la ultima cancion confirmada.
 
     const last = playedSongs.at(-1);
 
@@ -1135,9 +1216,6 @@ async function reproduceSong(
 
         if (registerSong) {
 
-            // Esperar si se esta verificando un premio
-            // u otra operacion de datos.
-
             while (processing) {
 
                 await new Promise(
@@ -1251,7 +1329,6 @@ async function repeatSong() {
 // 8. VALIDACION DE PREMIOS
 // ========================================
 
-
 async function validatePrize(claimType) {
 
     const cardId = element('prize-card').value;
@@ -1348,6 +1425,8 @@ async function resetGame() {
 
     await bingo.resetGame(currentRoomId);
 
+    clearPrizeResult();
+
     lastSong = null;
 
     currentRoundId = null;
@@ -1384,9 +1463,18 @@ function bindEvents() {
 
         const nextRoundId = event.target.value;
 
+        if (playbackIsActive()) {
+
+            event.target.value = currentRoundId;
+
+            return;
+        }
+
         execute(async () => {
 
             cancelCurrentPlayback();
+
+            clearPrizeResult();
 
             currentRoundId = nextRoundId;
 
@@ -1404,6 +1492,13 @@ function bindEvents() {
 
             if (!currentRoundId) return;
 
+            if (selectedRound()?.status !== 'waiting') {
+
+                throw new Error(
+                    'Solo se pueden eliminar rondas pendientes.'
+                );
+            }
+
             if (!confirm(
 
                 '¿Eliminar esta ronda y sus cartones?'
@@ -1415,6 +1510,8 @@ function bindEvents() {
             currentRoundId = null;
 
             lastSong = null;
+
+            clearPrizeResult();
 
             await refreshGame();
 
@@ -1432,6 +1529,8 @@ function bindEvents() {
         async () => {
 
             await bingo.startRound(currentRoundId);
+
+            clearPrizeResult();
 
             await refreshGame();
 
@@ -1455,6 +1554,8 @@ function bindEvents() {
         resumePlayback();
     };
 
+    element('prize-card').onchange = clearPrizeResult;
+
     element('claim-line').onclick =
         () => execute(() => validatePrize('line'));
 
@@ -1472,6 +1573,8 @@ function bindEvents() {
             cancelCurrentPlayback();
 
             await bingo.finishRound(currentRoundId);
+
+            clearPrizeResult();
 
             lastSong = null;
 
@@ -1501,6 +1604,8 @@ function bindEvents() {
             cancelCurrentPlayback();
 
             await bingo.finishGame(currentRoomId);
+
+            clearPrizeResult();
 
             lastSong = null;
 
