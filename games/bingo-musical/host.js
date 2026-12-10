@@ -374,6 +374,10 @@ export async function initializeHost(roomId) {
                 Finalizar partida
             </button>
 
+            <a href="../../index.html">
+                Volver al inicio
+            </a>
+
             <button id="new-game"
                     class="primary-action"
                     type="button"
