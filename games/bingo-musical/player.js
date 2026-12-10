@@ -1,6 +1,6 @@
 
 // OBENSGAMES
-// 011B.2 - Persistent YouTube Player
+// 011E.1 - Playback Controller
 // Fecha: 09/12/2026
 
 let apiPromise = null;
@@ -9,12 +9,13 @@ let player = null;
 let activePlayback = null;
 
 // ========================================
-// 1. CARGAR API DE YOUTUBE
+// 1. API DE YOUTUBE
 // ========================================
 
 function loadYouTubeAPI() {
 
     if (window.YT?.Player) {
+
         return Promise.resolve(window.YT);
     }
 
@@ -28,9 +29,7 @@ function loadYouTubeAPI() {
 
             script.remove();
 
-            reject(new Error(
-                'YouTube no respondió.'
-            ));
+            reject(new Error('YouTube no respondió.'));
 
         }, 15000);
 
@@ -68,7 +67,7 @@ function loadYouTubeAPI() {
 }
 
 // ========================================
-// 2. CREAR REPRODUCTOR PERSISTENTE
+// 2. REPRODUCTOR PERSISTENTE
 // ========================================
 
 async function initializePlayer() {
@@ -112,15 +111,20 @@ async function initializePlayer() {
             player = new YT.Player(target, {
 
                 width: '100%',
+
                 height: '300',
 
                 playerVars: {
 
-                    controls: 1,
-                    playsinline: 1,
-                    rel: 0,
-                    origin: window.location.origin
+                    controls: 0,
 
+                    playsinline: 1,
+
+                    rel: 0,
+
+                    disablekb: 1,
+
+                    origin: window.location.origin
                 },
 
                 events: {
@@ -141,11 +145,8 @@ async function initializePlayer() {
 
                     onError: event => {
 
-                        activePlayback?.finish(
-                            new Error(
-                                'Error de YouTube: ' +
-                                event.data
-                            )
+                        activePlayback?.onError(
+                            event.data
                         );
                     }
                 }
@@ -163,7 +164,7 @@ async function initializePlayer() {
 }
 
 // ========================================
-// 3. DETENER SIN DESTRUIR EL REPRODUCTOR
+// 3. CONTROLES DE REPRODUCCION
 // ========================================
 
 export function stopPlayback() {
@@ -178,11 +179,47 @@ export function stopPlayback() {
     player?.pauseVideo?.();
 }
 
+export function pausePlayback() {
+
+    if (!activePlayback) return false;
+
+    activePlayback.pause();
+
+    return true;
+}
+
+export function resumePlayback() {
+
+    if (!activePlayback) return false;
+
+    activePlayback.resume();
+
+    return true;
+}
+
+export function repeatPlayback() {
+
+    if (!activePlayback) return false;
+
+    activePlayback.restart();
+
+    return true;
+}
+
+export function getPlaybackState() {
+
+    return activePlayback?.getState() || 'idle';
+}
+
 // ========================================
-// 4. REPRODUCIR FRAGMENTO
+// 4. REPRODUCCION DE FRAGMENTOS
 // ========================================
 
-export async function playSong(song, onTick) {
+export async function playSong(
+    song,
+    onTick,
+    onStatus
+) {
 
     stopPlayback();
 
@@ -194,20 +231,64 @@ export async function playSong(song, onTick) {
 
     const end = start + duration;
 
+    if (
+
+        !Number.isFinite(start) ||
+
+        !Number.isFinite(duration) ||
+
+        start < 0 ||
+
+        duration <= 0
+
+    ) {
+
+        throw new Error(
+            'El fragmento musical no es válido.'
+        );
+    }
+
     return new Promise((resolve, reject) => {
 
         let timer = null;
+        let watchdog = null;
         let settled = false;
-        let elapsed = 0;
-        let previousTime = null;
+        let started = false;
+        let paused = false;
+        let state = 'loading';
 
-        const timeout = setTimeout(() => {
+        function setState(value) {
 
-            finish(new Error(
-                'No se completó la reproducción.'
-            ));
+            state = value;
 
-        }, duration * 1000 + 45000);
+            onStatus?.(value);
+        }
+
+        function clearWatchdog() {
+
+            clearTimeout(watchdog);
+
+            watchdog = null;
+        }
+
+        function armWatchdog() {
+
+            clearWatchdog();
+
+            watchdog = setTimeout(() => {
+
+                finish(new Error(
+                    'YouTube no pudo continuar la reproducción.'
+                ));
+
+            }, 45000);
+        }
+
+        function correctVideo() {
+
+            return ytPlayer.getVideoData()?.video_id
+                === song.youtube_id;
+        }
 
         function finish(error = null) {
 
@@ -216,7 +297,8 @@ export async function playSong(song, onTick) {
             settled = true;
 
             clearInterval(timer);
-            clearTimeout(timeout);
+
+            clearWatchdog();
 
             activePlayback = null;
 
@@ -224,11 +306,15 @@ export async function playSong(song, onTick) {
 
             if (error) {
 
+                setState('error');
+
                 reject(error);
 
             } else {
 
                 onTick?.(0);
+
+                setState('completed');
 
                 resolve(true);
             }
@@ -236,88 +322,194 @@ export async function playSong(song, onTick) {
 
         function updateTimer() {
 
+            if (settled || paused) return;
+
+            if (!correctVideo()) return;
+
+            if (!started) return;
+
             const currentTime =
                 ytPlayer.getCurrentTime();
 
-            if (previousTime !== null) {
-
-                const difference =
-                    currentTime - previousTime;
-
-                if (difference > 0 &&
-                    difference <= 1) {
-
-                    elapsed += difference;
-                }
-            }
-
-            previousTime = currentTime;
+            if (!Number.isFinite(currentTime)) return;
 
             const remaining = Math.max(
+
                 0,
-                duration - elapsed
+
+                end - currentTime
             );
 
-            onTick?.(Math.ceil(remaining));
+            onTick?.(
 
-            if (remaining <= 0) {
+                Math.min(
+                    duration,
+                    Math.ceil(remaining)
+                )
+            );
+
+            if (currentTime >= end) {
 
                 finish();
             }
         }
 
-        function onStateChange(state) {
+        function onStateChange(value) {
 
-            clearInterval(timer);
+            if (settled || !correctVideo()) return;
 
-            if (state === window.YT.PlayerState.PLAYING) {
+            const YT = window.YT.PlayerState;
 
-                previousTime =
+            if (value === YT.PLAYING) {
+
+                if (paused) {
+
+                    ytPlayer.pauseVideo();
+
+                    return;
+                }
+
+                const currentTime =
                     ytPlayer.getCurrentTime();
 
-                timer = setInterval(
-                    updateTimer,
-                    200
-                );
+                // Ignorar eventos de transicion.
+
+                if (
+
+                    currentTime < start - 1 ||
+
+                    currentTime >= end
+
+                ) return;
+
+                started = true;
+
+                clearWatchdog();
+
+                setState('playing');
             }
 
-            if (state === window.YT.PlayerState.ENDED) {
+            if (value === YT.BUFFERING && !paused) {
+
+                setState('loading');
+
+                armWatchdog();
+            }
+
+            if (value === YT.PAUSED && started) {
 
                 updateTimer();
 
-                if (elapsed >= duration - 0.5) {
+                if (settled) return;
+
+                paused = true;
+
+                clearWatchdog();
+
+                setState('paused');
+            }
+
+            if (value === YT.ENDED && started) {
+
+                const currentTime =
+                    ytPlayer.getCurrentTime();
+
+                if (currentTime >= end - 0.5) {
 
                     finish();
 
                 } else {
 
                     finish(new Error(
-                        'El fragmento terminó antes de tiempo.'
+                        'El video terminó antes del fragmento.'
                     ));
                 }
             }
         }
 
+        function pause() {
+
+            paused = true;
+
+            clearWatchdog();
+
+            ytPlayer.pauseVideo();
+
+            setState('paused');
+        }
+
+        function resume() {
+
+            paused = false;
+
+            setState('loading');
+
+            armWatchdog();
+
+            ytPlayer.playVideo();
+        }
+
+        function restart() {
+
+            started = false;
+
+            paused = false;
+
+            onTick?.(duration);
+
+            setState('loading');
+
+            armWatchdog();
+
+            ytPlayer.seekTo(start, true);
+
+            ytPlayer.playVideo();
+        }
+
+        function onError(code) {
+
+            if (!correctVideo()) return;
+
+            finish(new Error(
+                'Error de YouTube: ' + code
+            ));
+        }
+
         activePlayback = {
 
             finish,
-            onStateChange
 
+            pause,
+
+            resume,
+
+            restart,
+
+            onStateChange,
+
+            onError,
+
+            getState: () => state
         };
 
         onTick?.(duration);
 
-        // Reutilizar el reproductor existente.
+        setState('loading');
+
+        armWatchdog();
+
+        timer = setInterval(updateTimer, 100);
 
         try {
+
+            // El final del fragmento se controla
+            // localmente, no mediante endSeconds.
 
             ytPlayer.loadVideoById({
 
                 videoId: song.youtube_id,
 
-                startSeconds: start,
-
-                endSeconds: end
+                startSeconds: start
 
             });
 
