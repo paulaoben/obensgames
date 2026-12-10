@@ -356,9 +356,11 @@ export async function initializeHost(roomId) {
                 Verificar línea
             </button>
 
-            <button id="claim-bingo" type="button">
-                Verificar bingo
-            </button>
+           <p id="prize-result"
+               role="status"
+               aria-live="polite"
+               hidden>
+           </p>
 
         </section>
 
@@ -1249,36 +1251,75 @@ async function repeatSong() {
 // 8. VALIDACION DE PREMIOS
 // ========================================
 
+
 async function validatePrize(claimType) {
 
     const cardId = element('prize-card').value;
 
+    const resultElement = element('prize-result');
+
+    const cardNumber =
+        element('prize-card').selectedOptions[0]?.textContent;
+
+    resultElement.hidden = false;
+
+    resultElement.style.padding = '12px';
+
+    resultElement.style.borderRadius = '4px';
+
+    resultElement.style.background = '#f5f5f5';
+
+    resultElement.style.color = '#333';
+
     if (!cardId) {
 
-        message('Seleccioná un cartón.');
+        resultElement.textContent =
+            'Seleccioná un cartón.';
 
         return;
     }
 
-    const result = await bingo.claimPrize(
+    resultElement.textContent =
+        'Verificando premio...';
 
-        cardId,
+    try {
 
-        claimType
-    );
-
-    const prize =
-        claimType === 'line' ? 'Línea' : 'Bingo';
-
-    if (result.approved) {
-
-        message(`${prize} válido. ¡Felicitaciones!`);
-
-    } else {
-
-        message(
-            `${prize} no válido. El cartón todavía no cumple las condiciones.`
+        const result = await bingo.claimPrize(
+            cardId,
+            claimType
         );
+
+        const prize =
+            claimType === 'line' ? 'Línea' : 'Bingo';
+
+        if (result.approved) {
+
+            resultElement.textContent =
+                `${cardNumber}: ¡${prize} válido!`;
+
+            resultElement.style.background = '#e8f5e9';
+
+            resultElement.style.color = '#1b5e20';
+
+        } else {
+
+            resultElement.textContent =
+                `${cardNumber}: ${prize} no válido.`;
+
+            resultElement.style.background = '#ffebee';
+
+            resultElement.style.color = '#b71c1c';
+        }
+
+    } catch (error) {
+
+        resultElement.textContent =
+            'No se pudo verificar el premio. ' +
+            error.message;
+
+        resultElement.style.background = '#ffebee';
+
+        resultElement.style.color = '#b71c1c';
     }
 }
 
