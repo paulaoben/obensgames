@@ -98,3 +98,26 @@ export async function getRoomPlayers(roomId) {
 
     return data;
 }
+
+// ========================================
+// 011D.2 - Active Room Recovery
+// Fecha: 09/12/2026
+// ========================================
+
+export async function getActiveRooms() {
+
+    const session = await ensureSession();
+
+    const { data, error } = await supabase
+        .from('rooms')
+        .select('id, code, status, created_at, expires_at, games!inner(slug)')
+        .eq('host_id', session.user.id)
+        .eq('games.slug', 'bingo-musical')
+        .in('status', ['waiting', 'playing'])
+        .gt('expires_at', new Date().toISOString())
+        .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    return data;
+}
