@@ -235,3 +235,14 @@ export function confirmSong(roundId, songId) {
 
     });
 }
+
+// Reiniciar la partida conservando los cartones.
+
+export function resetGame(roomId) {
+
+    return rpc('bingo_reset_game', {
+
+        p_room_id: roomId
+
+    });
+}
