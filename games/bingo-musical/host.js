@@ -142,6 +142,66 @@ export async function initializeHost(roomId) {
                 gap: 8px;
                 margin: 16px 0;
             }
+
+        /* Reproductor e historial */
+
+.playback-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.playback-main {
+    min-width: 0;
+}
+
+.playback-history {
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    padding: 16px;
+    min-width: 0;
+}
+
+.playback-history h4 {
+    margin: 0 0 12px;
+}
+
+#played-songs {
+    max-height: 340px;
+    overflow-y: auto;
+    padding-left: 28px;
+    margin: 0;
+}
+
+#played-songs li {
+    padding: 10px 4px;
+    border-bottom: 1px solid #ddd;
+    overflow-wrap: anywhere;
+}
+
+#played-songs li:first-child {
+    font-weight: bold;
+    background: #f5f5f5;
+}
+
+#youtube-player iframe {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+}
+
+@media (max-width: 700px) {
+
+    .playback-layout {
+        grid-template-columns: 1fr;
+    }
+
+    #played-songs {
+        max-height: 200px;
+    }
+}
+            
         </style>
 
         <h2>Panel del anfitrión</h2>
@@ -287,54 +347,65 @@ export async function initializeHost(roomId) {
                 Iniciar ronda
             </button>
 
-            <div id="player-area" hidden>
+          <div id="player-area" hidden>
 
-                <p id="current-song"></p>
+    <div class="playback-layout">
 
-                <p id="playback-status"
-                   role="status">
-                </p>
+        <div class="playback-main">
 
-                <div id="youtube-player"></div>
+            <p id="current-song"></p>
 
-                <div class="playback-controls">
+            <p id="playback-status"
+               role="status">
+            </p>
 
-                    <button id="repeat-song"
-                            type="button"
-                            hidden>
-                        Repetir canción
-                    </button>
+            <div id="youtube-player"></div>
 
-                    <button id="pause-song"
-                            type="button"
-                            hidden>
-                        Pausar canción
-                    </button>
+            <div class="playback-controls">
 
-                    <button id="resume-song"
-                            class="primary-action"
-                            type="button"
-                            hidden>
-                        Continuar canción
-                    </button>
+                <button id="repeat-song"
+                        type="button"
+                        hidden>
+                    Repetir canción
+                </button>
 
-                    <button id="next-song"
-                            class="primary-action"
-                            type="button">
-                        Reproducir primera canción
-                    </button>
+                <button id="pause-song"
+                        type="button"
+                        hidden>
+                    Pausar canción
+                </button>
 
-                </div>
+                <button id="resume-song"
+                        class="primary-action"
+                        type="button"
+                        hidden>
+                    Continuar canción
+                </button>
 
-                <details>
+                <button id="next-song"
+                        class="primary-action"
+                        type="button">
+                    Reproducir primera canción
+                </button>
 
-                    <summary>
-                        Historial de canciones
-                    </summary>
+            </div>
 
-                    <ol id="played-songs"></ol>
+        </div>
 
-                </details>
+        <aside class="playback-history">
+
+            <h4>Historial de canciones</h4>
+
+            <ol id="played-songs"
+                reversed
+                aria-live="polite">
+            </ol>
+
+        </aside>
+
+    </div>
+
+</div>
 
             </div>
 
@@ -1043,7 +1114,7 @@ async function refreshPlayedSongs() {
 
     list.replaceChildren();
 
-    playedSongs.forEach(item => {
+    [...playedSongs].reverse().forEach(item => {
 
         const li = document.createElement('li');
 
