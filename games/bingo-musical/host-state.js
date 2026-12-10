@@ -1,6 +1,6 @@
 
 // OBENSGAMES
-// 011C.3 - Host State Management
+// 011E.2 - Host State Management
 // Fecha: 09/12/2026
 
 // ========================================
@@ -33,7 +33,7 @@ function setEnabled(id, enabled) {
 }
 
 // ========================================
-// 2. ESTADOS DE LA PARTIDA
+// 2. GESTION DE ESTADOS
 // ========================================
 
 export function updateHostState({
@@ -48,31 +48,70 @@ export function updateHostState({
 
     hasPrintedCards = false,
 
-    isPlaying = false
+    hasLastSong = false,
+
+    allSongsPlayed = false,
+
+    isPlaying = false,
+
+    isProcessing = isPlaying,
+
+    playbackState = 'idle'
 
 } = {}) {
 
-    const finished = roomStatus === 'finished';
+    const finished =
+        roomStatus === 'finished';
 
-    const waiting = roundStatus === 'waiting';
+    const waiting =
+        roundStatus === 'waiting' && !finished;
 
-    const playing = roundStatus === 'playing';
+    const playing =
+        roundStatus === 'playing' && !finished;
 
-    const selected = roundStatus !== null;
+    const selected =
+        roundStatus !== null;
+
+    const busy =
+        isProcessing;
+
+    const loading =
+        playbackState === 'loading';
+
+    const reproducing =
+        playbackState === 'playing';
+
+    const paused =
+        playbackState === 'paused';
+
+    const activePlayback =
+        loading || reproducing || paused;
 
     const canConfigure =
-        roomStatus === 'waiting' && !isPlaying;
+        roomStatus === 'waiting' && !busy;
 
-    // Configuracion.
+    // ====================================
+    // 3. CONFIGURACION
+    // ====================================
 
     setVisible(
         'configuration-section',
+        roomStatus === 'waiting'
+    );
+
+    setEnabled(
+        'create-round',
         canConfigure
     );
 
     setEnabled(
         'round-selector',
-        !isPlaying
+        !busy && !hasActiveRound && !finished
+    );
+
+    setVisible(
+        'delete-round',
+        waiting && roomStatus === 'waiting'
     );
 
     setEnabled(
@@ -80,24 +119,28 @@ export function updateHostState({
         canConfigure && waiting
     );
 
-    // Cartones.
+    // ====================================
+    // 4. CARTONES
+    // ====================================
 
     setVisible(
         'cards-section',
-        selected && waiting && !finished
+        waiting
     );
 
     setEnabled(
         'generate-cards',
-        waiting && !finished && !isPlaying
+        waiting && !busy
     );
 
     setEnabled(
         'print-cards',
-        hasPrintedCards && !isPlaying
+        hasPrintedCards && !busy
     );
 
-    // Reproduccion.
+    // ====================================
+    // 5. INICIO DE RONDA
+    // ====================================
 
     setVisible(
         'playback-section',
@@ -111,9 +154,20 @@ export function updateHostState({
 
     setEnabled(
         'start-round',
-        waiting && hasCards &&
-        !hasActiveRound && !isPlaying
+        waiting &&
+        hasCards &&
+        !hasActiveRound &&
+        !busy
     );
+
+    setVisible(
+        'player-area',
+        playing
+    );
+
+    // ====================================
+    // 6. CONTROLES MUSICALES
+    // ====================================
 
     setVisible(
         'next-song',
@@ -122,37 +176,83 @@ export function updateHostState({
 
     setEnabled(
         'next-song',
-        playing && !isPlaying
+        playing &&
+        !busy &&
+        !activePlayback &&
+        !allSongsPlayed
     );
 
     setVisible(
-        'finish-round',
-        playing
+        'pause-song',
+        playing && reproducing
     );
 
     setEnabled(
-        'finish-round',
-        playing && !isPlaying
+        'pause-song',
+        playing && reproducing && !busy
     );
 
-    // Premios.
+    setVisible(
+        'resume-song',
+        playing && paused
+    );
+
+    setEnabled(
+        'resume-song',
+        playing && paused && !busy
+    );
+
+    setVisible(
+        'repeat-song',
+        playing &&
+        (activePlayback || hasLastSong)
+    );
+
+    setEnabled(
+        'repeat-song',
+        playing &&
+        !busy &&
+        !loading &&
+        (reproducing || paused || hasLastSong)
+    );
+
+    // ====================================
+    // 7. PREMIOS
+    // ====================================
 
     setVisible(
         'prizes-section',
-        playing && hasPrintedCards && !finished
+        playing && hasPrintedCards
+    );
+
+    setEnabled(
+        'prize-card',
+        playing && hasPrintedCards && !busy
     );
 
     setEnabled(
         'claim-line',
-        playing && !isPlaying
+        playing && hasPrintedCards && !busy
     );
 
     setEnabled(
         'claim-bingo',
-        playing && !isPlaying
+        playing && hasPrintedCards && !busy
     );
 
-    // Administracion de partida.
+    // ====================================
+    // 8. ADMINISTRACION DE PARTIDA
+    // ====================================
+
+    setVisible(
+        'finish-round',
+        playing
+    );
+
+    setEnabled(
+        'finish-round',
+        playing && !busy
+    );
 
     setVisible(
         'reset-game',
@@ -161,12 +261,17 @@ export function updateHostState({
 
     setEnabled(
         'reset-game',
-        !finished && !isPlaying
+        !finished && !busy
+    );
+
+    setVisible(
+        'finish-game',
+        !finished
     );
 
     setEnabled(
         'finish-game',
-        !finished && !isPlaying
+        !finished && !busy
     );
 
     setVisible(
@@ -174,9 +279,17 @@ export function updateHostState({
         finished
     );
 
-    // Indicador de etapa.
+    setEnabled(
+        'new-game',
+        finished && !busy
+    );
 
-    const indicator = element('host-stage');
+    // ====================================
+    // 9. INDICADOR DE ETAPA
+    // ====================================
+
+    const indicator =
+        element('host-stage');
 
     if (indicator) {
 
@@ -205,5 +318,34 @@ export function updateHostState({
             indicator.textContent =
                 '1. Configurar partida';
         }
+    }
+
+    // ====================================
+    // 10. INDICADOR DE REPRODUCCION
+    // ====================================
+
+    const playbackIndicator =
+        element('playback-status');
+
+    const labels = {
+
+        idle: 'Listo para reproducir',
+
+        loading: 'Cargando canción...',
+
+        playing: 'Reproduciendo',
+
+        paused: 'En pausa',
+
+        completed: 'Fragmento completado',
+
+        error: 'Error de reproducción'
+
+    };
+
+    if (playbackIndicator) {
+
+        playbackIndicator.textContent =
+            labels[playbackState] || '';
     }
 }
